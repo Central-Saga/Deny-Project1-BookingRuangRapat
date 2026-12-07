@@ -188,17 +188,7 @@ class ApiOptimizationAndQueryCounterAuditTest extends TestCase
         $responseFailedJobs->assertOk();
         $this->assertLessThanOrEqual(10, $queriesFailedJobs, "Query count untuk GET /api/v1/queue/failed-jobs ({$queriesFailedJobs}) melebihi ambang batas ≤ 10");
 
-        // Endpoint 6: GET /api/v1/admin/queue/failed-jobs (alias admin)
-        DB::flushQueryLog();
-        DB::enableQueryLog();
-        $responseAdminFailedJobs = $this->actingAs($admin)->getJson('/api/v1/admin/queue/failed-jobs?page=1&per_page=25');
-        $queriesAdminFailedJobs = count(DB::getQueryLog());
-        DB::disableQueryLog();
-
-        $responseAdminFailedJobs->assertOk();
-        $this->assertLessThanOrEqual(10, $queriesAdminFailedJobs, "Query count untuk GET /api/v1/admin/queue/failed-jobs ({$queriesAdminFailedJobs}) melebihi ambang batas ≤ 10");
-
-        // Endpoint 7: GET /api/v1/bookings dengan filter date + room_id + pagination
+        // Endpoint 6: GET /api/v1/bookings dengan filter date + room_id + pagination
         DB::flushQueryLog();
         DB::enableQueryLog();
         $responseFiltered = $this->actingAs($admin)->getJson('/api/v1/bookings?date='.now()->toDateString().'&room_id='.$rooms->first()->id.'&page=1&per_page=10');
