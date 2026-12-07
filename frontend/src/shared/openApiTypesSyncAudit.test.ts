@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import {
+    parseAuthResponse,
+    parseBooking,
+    parseRoom,
+    parseUser,
+} from '@/api/parsers';
 
 /**
  * Audit 496 - Parameter MNT (Issue #168):
@@ -24,9 +30,20 @@ describe('OpenAPI Contract & Frontend Types Synchronization Audit (#168)', () =>
         expect(fs.existsSync(openApiTypes)).toBe(true);
 
         const yamlContent = fs.readFileSync(rootOpenApi, 'utf-8');
+        const frontendYamlContent = fs.readFileSync(frontendOpenApi, 'utf-8');
+        const typesYamlContent = fs.readFileSync(path.join(typesDir, 'openapi.yaml'), 'utf-8');
+        expect(frontendYamlContent).toBe(yamlContent);
+        expect(typesYamlContent).toBe(yamlContent);
+
         expect(yamlContent).toContain('openapi: 3.1.0');
         expect(yamlContent).toContain('components:');
         expect(yamlContent).toContain('schemas:');
+        expect(yamlContent).toContain('/auth/me:');
+        expect(yamlContent).toContain('/auth/logout:');
+        expect(yamlContent).toContain('/auth/change-password:');
+        expect(yamlContent).toContain('sanctumCookie:');
+        expect(yamlContent).toContain('AuthResponse:');
+        expect(yamlContent).toContain('ChangePasswordInput:');
         expect(yamlContent).toContain('Room:');
         expect(yamlContent).toContain('User:');
         expect(yamlContent).toContain('Booking:');
@@ -90,5 +107,73 @@ describe('OpenAPI Contract & Frontend Types Synchronization Audit (#168)', () =>
 
         expect(violations).toEqual([]);
         expect(violations.length).toBe(0);
+    });
+
+    it('memastikan tidak ada duplikasi definisi interface/type entitas backend di luar src/types/', () => {
+        const srcDir = path.resolve(__dirname, '..');
+        const duplicatePattern = /\b(?:interface|type)\s+(?:User|Room|Booking|AuthResponse)\b/;
+        const duplicates: string[] = [];
+
+        function scan(dir: string) {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const fullPath = path.join(dir, entry.name);
+                if (entry.isDirectory()) {
+                    if (entry.name === 'types' || entry.name === 'node_modules' || entry.name === '.next') continue;
+                    scan(fullPath);
+                } else if (/\.(tsx?|jsx?)$/.test(entry.name)) {
+                    if (entry.name.endsWith('.test.ts') || entry.name.endsWith('.test.tsx')) continue;
+                    const content = fs.readFileSync(fullPath, 'utf-8');
+                    if (duplicatePattern.test(content)) {
+                        duplicates.push(path.relative(srcDir, fullPath));
+                    }
+                }
+            }
+        }
+
+        scan(srcDir);
+        expect(duplicates).toEqual([]);
+    });
+
+    it('memvalidasi respons API secara runtime (Zod parsers) dan menolak payload rusak tanpa as cast', () => {
+        const validUser = parseUser({
+            id: 1,
+            name: 'Admin',
+            email: 'admin@example.com',
+            role: 'admin',
+            status: 'active',
+        });
+        expect(validUser.role).toBe('admin');
+
+        const validRoom = parseRoom({
+            id: 10,
+            name: 'Ruang Garuda',
+            capacity: 12,
+            is_active: true,
+        });
+        expect(validRoom.name).toBe('Ruang Garuda');
+
+        const validBooking = parseBooking({
+            id: 99,
+            room_id: 10,
+            user_id: 1,
+            title: 'Sprint Review',
+            participant_count: 6,
+            start_time: '2026-11-02T09:00:00Z',
+            end_time: '2026-11-02T10:00:00Z',
+            status: 'pending',
+        });
+        expect(validBooking.status).toBe('pending');
+
+        const validAuth = parseAuthResponse({
+            token: '1|token-valid',
+            user: validUser,
+        });
+        expect(validAuth.token).toBe('1|token-valid');
+
+        // Payload rusak / tidak sesuai skema OpenAPI wajib ditolak dengan error
+        expect(() => parseUser({ id: 'invalid', role: 'superadmin' })).toThrow('tidak sesuai skema OpenAPI');
+        expect(() => parseRoom({ id: 1, capacity: 'banyak' })).toThrow('tidak sesuai skema OpenAPI');
+        expect(() => parseBooking({ id: 1, status: 'unknown' })).toThrow('tidak sesuai skema OpenAPI');
+        expect(() => parseAuthResponse({ token: '', user: null })).toThrow('tidak sesuai skema OpenAPI');
     });
 });

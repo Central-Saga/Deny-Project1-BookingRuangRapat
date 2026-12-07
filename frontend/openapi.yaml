@@ -18,13 +18,14 @@ tags:
   - name: Uploads
 security:
   - sanctumBearer: []
+  - sanctumCookie: []
 paths:
   /login:
     post:
       tags: [Authentication]
       operationId: login
-      summary: Login dan membuat token Sanctum
-      description: Limit route 5 percobaan per menit (throttle:5,1).
+      summary: Login dan membuat token Sanctum serta httpOnly cookie
+      description: Limit route 5 percobaan per menit (throttle:5,1). Menyetel header Set-Cookie (meetspace_auth_token) dengan flag HttpOnly, Secure, SameSite=Lax, Path=/.
       security: []
       requestBody:
         required: true
@@ -41,9 +42,14 @@ paths:
                 value: { email: admin@example.com, password: password }
       responses:
         '200':
-          description: Login berhasil.
+          description: Login berhasil dan menyetel httpOnly cookie sesi.
+          headers:
+            Set-Cookie:
+              description: Cookie autentikasi meetspace_auth_token dengan flag HttpOnly, Secure, SameSite=Lax, Path=/.
+              schema: { type: string }
           content:
             application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
               example:
                 message: Login berhasil
                 token: 1|exampleSanctumToken
@@ -62,12 +68,39 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /auth/login:
+    post:
+      tags: [Authentication]
+      operationId: authLogin
+      summary: Alias login resmi (/api/auth/login) dengan httpOnly cookie
+      description: Identik dengan POST /login; menyetel Set-Cookie meetspace_auth_token (HttpOnly, Secure, SameSite=Lax, Path=/).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: admin@example.com }
+                password: { type: string, format: password, example: password }
+      responses:
+        '200':
+          description: Login berhasil.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
   /me:
     get:
       tags: [Authentication]
       operationId: getCurrentUser
       summary: Mendapatkan pengguna dari token aktif
-      description: Request tanpa body; kirim token Bearer Sanctum.
+      description: Request tanpa body; kirim httpOnly cookie meetspace_auth_token atau header Authorization Bearer.
       x-codeSamples:
         - lang: cURL
           source: >-
@@ -77,19 +110,48 @@ paths:
           description: Pengguna terautentikasi.
           content:
             application/json:
+              schema: { $ref: '#/components/schemas/User' }
               example: { id: 1, name: Admin MeetSpace, email: admin@example.com, role: admin }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/me:
+    get:
+      tags: [Authentication]
+      operationId: getAuthMe
+      summary: Alias profil sesi aktif (/api/auth/me)
+      description: Memverifikasi token Sanctum dari httpOnly cookie meetspace_auth_token atau Authorization Bearer. Mengembalikan 401 jika token dicabut/kedaluwarsa.
+      responses:
+        '200':
+          description: Pengguna terautentikasi.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
 
   /logout:
     post:
       tags: [Authentication]
       operationId: logout
-      summary: Menghapus token akses saat ini
-      description: Request tanpa body; hanya token yang sedang digunakan yang dihapus.
+      summary: Menghapus token akses saat ini dan menghapus cookie sesi
+      description: Request tanpa body; mencabut token aktif di database dan menghapus cookie meetspace_auth_token (Max-Age=0).
       x-codeSamples:
         - lang: cURL
           source: >-
             curl --request POST --url http://localhost:8000/api/logout --header "Authorization: Bearer <token>"
+      responses:
+        '200':
+          description: Logout berhasil.
+          content:
+            application/json:
+              example: { success: true, status: true, message: Logout berhasil, data: null, errors: [] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      operationId: authLogout
+      summary: Alias logout resmi (/api/auth/logout)
+      description: Mencabut token Sanctum aktif di server dan menghapus cookie sesi dengan Max-Age=0.
       responses:
         '200':
           description: Logout berhasil.
@@ -108,13 +170,27 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [current_password, password]
-              properties:
-                current_password: { type: string, example: PasswordLama123! }
-                password: { type: string, minLength: 8, example: PasswordBaru123! }
-                password_confirmation: { type: string, example: PasswordBaru123! }
+            schema: { $ref: '#/components/schemas/ChangePasswordInput' }
+      responses:
+        '200':
+          description: Password berhasil diubah dan semua token lama dicabut.
+          content:
+            application/json:
+              example: { success: true, status: true, message: Password berhasil diubah. Semua sesi login lama telah dicabut., data: null, errors: [] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /auth/change-password:
+    post:
+      tags: [Authentication]
+      operationId: authChangePassword
+      summary: Alias ganti password resmi (/api/auth/change-password)
+      description: Menerima current_password/old_password dan password/new_password; mencabut seluruh token aktif milik user dan menghapus cookie sesi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordInput' }
       responses:
         '200':
           description: Password berhasil diubah dan semua token lama dicabut.
@@ -662,8 +738,13 @@ components:
       scheme: bearer
       bearerFormat: Sanctum token
       description: >-
-        Gunakan token dari POST /login pada header Authorization: Bearer <token>.
-        Token adalah personal access token Sanctum, bukan cookie session.
+        Token personal access Sanctum pada header Authorization: Bearer <token>.
+    sanctumCookie:
+      type: apiKey
+      in: cookie
+      name: meetspace_auth_token
+      description: >-
+        HttpOnly, Secure, SameSite=Lax cookie yang disetel otomatis saat POST /login atau POST /auth/login.
   parameters:
     Page:
       name: page
@@ -691,6 +772,23 @@ components:
       required: true
       schema: { type: integer, example: 10 }
   schemas:
+    AuthResponse:
+      type: object
+      required: [token, user]
+      properties:
+        success: { type: boolean, example: true }
+        status: { type: boolean, example: true }
+        message: { type: string, example: Login berhasil }
+        token: { type: string, example: 1|exampleSanctumToken }
+        user: { $ref: '#/components/schemas/User' }
+    ChangePasswordInput:
+      type: object
+      properties:
+        current_password: { type: string, example: PasswordLama123! }
+        old_password: { type: string, example: PasswordLama123! }
+        password: { type: string, minLength: 8, example: PasswordBaru123! }
+        new_password: { type: string, minLength: 8, example: PasswordBaru123! }
+        password_confirmation: { type: string, example: PasswordBaru123! }
     ErrorItem:
       type: object
       properties:

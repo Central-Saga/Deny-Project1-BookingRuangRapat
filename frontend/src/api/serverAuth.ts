@@ -4,12 +4,9 @@
  * ke endpoint backend `GET /api/auth/me` di sisi server Next.js.
  */
 
-export interface ServerSessionUser {
-    id: number;
-    name: string;
-    email: string;
-    role: 'admin' | 'karyawan' | string;
-}
+import type { User } from '@/types';
+
+export type ServerSessionUser = Pick<User, 'id' | 'name' | 'email' | 'role'>;
 
 export function getServerApiBaseUrl(): string {
     const raw =
@@ -30,7 +27,10 @@ function extractUser(payload: unknown): ServerSessionUser | null {
 
     const candidate = isRecord(payload.data) ? payload.data : payload;
 
-    if (typeof candidate.role !== 'string' || typeof candidate.email !== 'string') {
+    if (
+        (candidate.role !== 'admin' && candidate.role !== 'karyawan') ||
+        typeof candidate.email !== 'string'
+    ) {
         return null;
     }
 

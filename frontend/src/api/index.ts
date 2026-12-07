@@ -3,7 +3,16 @@
  * Seluruh endpoint dan interaksi data backend dipusatkan di sini.
  */
 
-import { Booking, Room, User } from '@/types';
+import type { AuthResponse, Booking, Room, User } from '@/types';
+import {
+    parseAuthResponse,
+    parseBooking,
+    parseBookingList,
+    parseRoom,
+    parseRoomList,
+    parseUser,
+    parseUserList,
+} from './parsers';
 import {
     apiClient,
     API_URL,
@@ -84,17 +93,18 @@ function rethrowError(err: unknown, fallback: string): never {
 // Authentication
 // ==========================================
 
-export async function login(email: string, password: string): Promise<{ token: string; user: User }> {
-    return apiClient<{ token: string; user: User }>('/login', {
+export async function login(email: string, password: string): Promise<AuthResponse> {
+    const raw = await apiClient<unknown>('/login', {
         method: 'POST',
         skipAuth: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
     }).catch((err) => rethrowError(err, 'Email atau password salah'));
+    return parseAuthResponse(raw);
 }
 
 export async function getCurrentUser(signal?: AbortSignal): Promise<User> {
-    return apiClient<User>('/me', {
+    const raw = await apiClient<unknown>('/me', {
         method: 'GET',
         useCache: true,
         cacheTtlMs: 30000,
@@ -104,6 +114,7 @@ export async function getCurrentUser(signal?: AbortSignal): Promise<User> {
         if (isAbortError(err)) throw err;
         return rethrowError(err, 'Gagal memeriksa sesi login.');
     });
+    return parseUser(raw);
 }
 
 export async function logout(): Promise<void> {
@@ -125,7 +136,8 @@ export async function logout(): Promise<void> {
 // ==========================================
 
 export async function getRooms(signal?: AbortSignal): Promise<Room[]> {
-    return getAllPages<Room>('/v1/rooms', 'Gagal mengambil data ruangan', signal);
+    const raw = await getAllPages<unknown>('/v1/rooms', 'Gagal mengambil data ruangan', signal);
+    return parseRoomList(raw);
 }
 
 export async function createRoom(payload: {
@@ -136,14 +148,14 @@ export async function createRoom(payload: {
     facilities?: string[];
     is_active: boolean;
 }): Promise<Room> {
-    const data = await apiClient<DataEnvelope<Room> | Room>('/v1/rooms', {
+    const data = await apiClient<DataEnvelope<unknown> | unknown>('/v1/rooms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         cacheTag: 'rooms',
     }).catch((err) => rethrowError(err, 'Gagal menambahkan ruangan'));
     invalidateApiCache('availability');
-    return unwrapResponse(data);
+    return parseRoom(unwrapResponse(data));
 }
 
 export async function updateRoom(
@@ -157,14 +169,14 @@ export async function updateRoom(
         is_active: boolean;
     }
 ): Promise<Room> {
-    const data = await apiClient<DataEnvelope<Room> | Room>(`/v1/rooms/${id}`, {
+    const data = await apiClient<DataEnvelope<unknown> | unknown>(`/v1/rooms/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         cacheTag: 'rooms',
     }).catch((err) => rethrowError(err, 'Gagal memperbarui ruangan'));
     invalidateApiCache('availability');
-    return unwrapResponse(data);
+    return parseRoom(unwrapResponse(data));
 }
 
 export async function deleteRoom(id: number): Promise<void> {
@@ -180,11 +192,13 @@ export async function deleteRoom(id: number): Promise<void> {
 // ==========================================
 
 export async function getBookings(signal?: AbortSignal): Promise<Booking[]> {
-    return getAllPages<Booking>('/v1/bookings', 'Gagal mengambil data pemesanan', signal);
+    const raw = await getAllPages<unknown>('/v1/bookings', 'Gagal mengambil data pemesanan', signal);
+    return parseBookingList(raw);
 }
 
 export async function getAvailability(signal?: AbortSignal): Promise<Booking[]> {
-    return getAllPages<Booking>('/v1/bookings/availability', 'Gagal mengambil ketersediaan ruangan', signal);
+    const raw = await getAllPages<unknown>('/v1/bookings/availability', 'Gagal mengambil ketersediaan ruangan', signal);
+    return parseBookingList(raw);
 }
 
 export async function createBooking(payload: {
@@ -195,14 +209,14 @@ export async function createBooking(payload: {
     end_time: string;
     notes?: string;
 }): Promise<Booking> {
-    const data = await apiClient<DataEnvelope<Booking> | Booking>('/v1/bookings', {
+    const data = await apiClient<DataEnvelope<unknown> | unknown>('/v1/bookings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         cacheTag: 'bookings',
     }).catch((err) => rethrowError(err, 'Gagal membuat pemesanan'));
     invalidateApiCache('availability');
-    return unwrapResponse(data);
+    return parseBooking(unwrapResponse(data));
 }
 
 export async function updateBooking(
@@ -216,34 +230,34 @@ export async function updateBooking(
         notes?: string;
     }
 ): Promise<Booking> {
-    const data = await apiClient<DataEnvelope<Booking> | Booking>(`/v1/bookings/${id}`, {
+    const data = await apiClient<DataEnvelope<unknown> | unknown>(`/v1/bookings/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         cacheTag: 'bookings',
     }).catch((err) => rethrowError(err, 'Gagal memperbarui pemesanan'));
     invalidateApiCache('availability');
-    return unwrapResponse(data);
+    return parseBooking(unwrapResponse(data));
 }
 
 export async function approveBooking(id: number): Promise<Booking> {
-    const data = await apiClient<DataEnvelope<Booking> | Booking>(`/v1/bookings/${id}/approve`, {
+    const data = await apiClient<DataEnvelope<unknown> | unknown>(`/v1/bookings/${id}/approve`, {
         method: 'PATCH',
         cacheTag: 'bookings',
     }).catch((err) => rethrowError(err, 'Gagal menyetujui booking'));
     invalidateApiCache('availability');
-    return unwrapResponse(data);
+    return parseBooking(unwrapResponse(data));
 }
 
 export async function rejectBooking(id: number, approval_notes: string): Promise<Booking> {
-    const data = await apiClient<DataEnvelope<Booking> | Booking>(`/v1/bookings/${id}/reject`, {
+    const data = await apiClient<DataEnvelope<unknown> | unknown>(`/v1/bookings/${id}/reject`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ approval_notes }),
         cacheTag: 'bookings',
     }).catch((err) => rethrowError(err, 'Gagal menolak booking'));
     invalidateApiCache('availability');
-    return unwrapResponse(data);
+    return parseBooking(unwrapResponse(data));
 }
 
 export async function cancelBooking(id: number, cancellation_reason: string): Promise<void> {
@@ -269,7 +283,8 @@ export async function deleteBooking(id: number): Promise<void> {
 // ==========================================
 
 export async function getUsers(signal?: AbortSignal): Promise<User[]> {
-    return getAllPages<User>('/v1/users', 'Gagal mengambil data pengguna', signal);
+    const raw = await getAllPages<unknown>('/v1/users', 'Gagal mengambil data pengguna', signal);
+    return parseUserList(raw);
 }
 
 export async function createUser(payload: {
@@ -279,24 +294,24 @@ export async function createUser(payload: {
     role: User['role'];
     status: User['status'];
 }): Promise<User> {
-    const data = await apiClient<DataEnvelope<User> | User>('/v1/users', {
+    const data = await apiClient<DataEnvelope<unknown> | unknown>('/v1/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         cacheTag: 'users',
     }).catch((err) => rethrowError(err, 'Gagal membuat akun pengguna'));
-    return unwrapResponse(data);
+    return parseUser(unwrapResponse(data));
 }
 
 export async function updateUser(
     id: number,
     payload: { role: User['role']; status: User['status'] }
 ): Promise<User> {
-    const data = await apiClient<DataEnvelope<User> | User>(`/v1/users/${id}`, {
+    const data = await apiClient<DataEnvelope<unknown> | unknown>(`/v1/users/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         cacheTag: 'users',
     }).catch((err) => rethrowError(err, 'Gagal memperbarui pengguna'));
-    return unwrapResponse(data);
+    return parseUser(unwrapResponse(data));
 }

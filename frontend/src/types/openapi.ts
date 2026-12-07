@@ -30,6 +30,7 @@ export interface paths {
             };
         };
     };
+    '/auth/login': paths['/login'];
     '/me': {
         get: {
             responses: {
@@ -41,6 +42,7 @@ export interface paths {
             };
         };
     };
+    '/auth/me': paths['/me'];
     '/logout': {
         post: {
             responses: {
@@ -55,6 +57,28 @@ export interface paths {
             };
         };
     };
+    '/auth/logout': paths['/logout'];
+    '/change-password': {
+        post: {
+            requestBody: {
+                content: {
+                    'application/json': components['schemas']['ChangePasswordInput'];
+                };
+            };
+            responses: {
+                200: {
+                    content: {
+                        'application/json': {
+                            success: boolean;
+                            status: boolean;
+                            message: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    '/auth/change-password': paths['/change-password'];
     '/v1/rooms': {
         get: {
             responses: {
@@ -140,6 +164,20 @@ export interface paths {
             };
         };
     };
+    '/v1/bookings/availability': {
+        get: {
+            responses: {
+                200: {
+                    content: {
+                        'application/json': {
+                            data: components['schemas']['Booking'][];
+                            meta?: components['schemas']['PaginationMeta'];
+                        };
+                    };
+                };
+            };
+        };
+    };
     '/v1/users': {
         get: {
             responses: {
@@ -174,6 +212,20 @@ export interface paths {
 
 export interface components {
     schemas: {
+        AuthResponse: {
+            success?: boolean;
+            status?: boolean;
+            message?: string;
+            token: string;
+            user: components['schemas']['User'];
+        };
+        ChangePasswordInput: {
+            current_password?: string;
+            old_password?: string;
+            password?: string;
+            new_password?: string;
+            password_confirmation?: string;
+        };
         ErrorItem: {
             field?: string;
             message?: string;
