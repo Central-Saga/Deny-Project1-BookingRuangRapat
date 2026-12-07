@@ -6,7 +6,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { ApiError, cancelBooking, clearToken, createBooking, deleteBooking, getAvailability, getBookings, getCurrentUser, getRooms, getToken, hasToken, isAbortError, login, logout, saveToken, updateBooking } from '@/api';
 import { Booking, Room, User } from '@/types';
-import { bookingSchema } from '@/lib/validations/bookingSchema';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 const BookingCalendar = dynamic(() => import('@/components/BookingCalendar'), {
@@ -289,6 +288,7 @@ export default function Dashboard() {
         if (submitting) return;
 
         setFormErrors({});
+        const { bookingSchema } = await import('@/lib/validations/bookingSchema');
         const result = bookingSchema.safeParse(formData);
         if (!result.success) {
             const errors: Record<string, string> = {};

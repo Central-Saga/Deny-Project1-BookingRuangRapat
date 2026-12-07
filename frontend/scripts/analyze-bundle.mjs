@@ -11,6 +11,31 @@ const nextDir = path.join(frontendDir, '.next');
 
 const THRESHOLD_KB = 200;
 
+function extractHtmlModernChunks(htmlPath) {
+    const chunks = new Set();
+    if (!fs.existsSync(htmlPath)) {
+        return chunks;
+    }
+
+    const html = fs.readFileSync(htmlPath, 'utf8');
+    const allMatches = [...html.matchAll(/\/_next\/(static\/chunks\/[^"]+\.js)/g)].map((m) => m[1]);
+    const noModuleMatches = new Set(
+        [
+            ...html.matchAll(
+                /<script[^>]*noModule[^>]*src="\/_next\/(static\/chunks\/[^"]+\.js)"|<script[^>]*src="\/_next\/(static\/chunks\/[^"]+\.js)"[^>]*noModule/g
+            ),
+        ].map((m) => m[1] || m[2])
+    );
+
+    for (const chunk of allMatches) {
+        if (!noModuleMatches.has(chunk)) {
+            chunks.add(chunk);
+        }
+    }
+
+    return chunks;
+}
+
 function analyzeBundle() {
     console.log('=== Saga MeetSpace - Bundle Size & Performance Analyzer ===');
     console.log(`Ambang batas standar: <= ${THRESHOLD_KB} KB gzip\n`);
@@ -24,17 +49,23 @@ function analyzeBundle() {
     const buildManifest = JSON.parse(fs.readFileSync(buildManifestPath, 'utf8'));
     const rootMainFiles = buildManifest.rootMainFiles || [];
 
-    const routes = ['/', '/admin', '/dashboard', '/jadwal', '/riwayat', '/ruangan'];
+    const routes = ['/', '/login', '/admin', '/dashboard', '/jadwal', '/riwayat', '/ruangan'];
     let allPassed = true;
 
     for (const route of routes) {
         const manifestSegment = route === '/' ? '/page' : `${route}/page`;
-        const manifestFileName = route === '/' 
-            ? path.join(nextDir, 'server', 'app', 'page_client-reference-manifest.js')
-            : path.join(nextDir, 'server', 'app', route.slice(1), 'page_client-reference-manifest.js');
+        const manifestFileName =
+            route === '/'
+                ? path.join(nextDir, 'server', 'app', 'page_client-reference-manifest.js')
+                : path.join(nextDir, 'server', 'app', route.slice(1), 'page_client-reference-manifest.js');
+        const htmlFileName =
+            route === '/'
+                ? path.join(nextDir, 'server', 'app', 'index.html')
+                : path.join(nextDir, 'server', 'app', `${route.slice(1)}.html`);
 
         const allChunks = new Set();
-        rootMainFiles.forEach(f => allChunks.add(f));
+        rootMainFiles.forEach((f) => allChunks.add(f));
+        extractHtmlModernChunks(htmlFileName).forEach((f) => allChunks.add(f));
 
         if (fs.existsSync(manifestFileName)) {
             const code = fs.readFileSync(manifestFileName, 'utf8');
@@ -46,7 +77,7 @@ function analyzeBundle() {
             if (manifest?.clientModules) {
                 for (const [, data] of Object.entries(manifest.clientModules)) {
                     if (Array.isArray(data.chunks)) {
-                        data.chunks.forEach(c => {
+                        data.chunks.forEach((c) => {
                             if (c.endsWith('.js')) allChunks.add(c);
                         });
                     }
