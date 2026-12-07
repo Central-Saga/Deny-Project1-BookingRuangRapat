@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Infrastructure\Cache\Contracts\ApplicationCacheInterface;
+use App\Infrastructure\Cache\LaravelApplicationCache;
 use App\Services\AuthService;
 use App\Services\BookingService;
 use App\Services\Contracts\AuthServiceInterface;
@@ -24,6 +26,7 @@ class AppServiceProvider extends ServiceProvider
      * @var array<class-string, class-string>
      */
     public array $bindings = [
+        ApplicationCacheInterface::class => LaravelApplicationCache::class,
         BookingServiceInterface::class => BookingService::class,
         AuthServiceInterface::class => AuthService::class,
         RoomServiceInterface::class => RoomService::class,
@@ -35,6 +38,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->bind(ApplicationCacheInterface::class, LaravelApplicationCache::class);
         $this->app->bind(BookingServiceInterface::class, BookingService::class);
         $this->app->bind(AuthServiceInterface::class, AuthService::class);
         $this->app->bind(RoomServiceInterface::class, RoomService::class);

@@ -3,19 +3,23 @@
 namespace App\Services;
 
 use App\DTOs\ChangePasswordDTO;
+use App\Infrastructure\Cache\Contracts\ApplicationCacheInterface;
 use App\Models\User;
 use App\Services\Contracts\AuthServiceInterface;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\PersonalAccessToken;
 
 /**
  * Service Layer untuk Autentikasi dan Manajemen Sesi Pengguna.
- * Memisahkan logika bisnis, query database, dan cache dari AuthController.
+ * Memisahkan logika bisnis dan query database dari AuthController.
  */
 class AuthService implements AuthServiceInterface
 {
+    public function __construct(
+        protected ApplicationCacheInterface $cache
+    ) {}
+
     /**
      * Memproses otentikasi login pengguna.
      *
@@ -42,8 +46,8 @@ class AuthService implements AuthServiceInterface
 
         $cookieMinutes = (int) config('sanctum.expiration', 1440);
 
-        // Cache informasi status sesi user untuk verifikasi cepat
-        Cache::put("user_session_{$user->id}", [
+        // Cache informasi status sesi user melalui Infrastructure cache adapter
+        $this->cache->put("user_session_{$user->id}", [
             'role' => $user->role,
             'status' => $user->status,
             'last_login' => now()->toIso8601String(),
@@ -79,7 +83,7 @@ class AuthService implements AuthServiceInterface
                 ->log('Pengguna berhasil logout');
         });
 
-        Cache::forget("user_session_{$user->id}");
+        $this->cache->forget("user_session_{$user->id}");
     }
 
     /**
@@ -103,6 +107,6 @@ class AuthService implements AuthServiceInterface
                 ->log('Pengguna mengubah password');
         });
 
-        Cache::forget("user_session_{$user->id}");
+        $this->cache->forget("user_session_{$user->id}");
     }
 }

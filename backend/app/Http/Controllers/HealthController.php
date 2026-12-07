@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Infrastructure\Cache\Contracts\ApplicationCacheInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 
@@ -14,6 +14,10 @@ use Illuminate\Support\Facades\Queue;
  */
 class HealthController extends Controller
 {
+    public function __construct(
+        protected ApplicationCacheInterface $cache
+    ) {}
+
     public function check(): JsonResponse
     {
         $dbStatus = 'ok';
@@ -28,9 +32,7 @@ class HealthController extends Controller
         $redisStatus = 'ok';
         $redisReady = true;
         try {
-            Cache::store()->set('health_check', 'ok', 10);
-            $cacheVal = Cache::store()->get('health_check');
-            if ($cacheVal !== 'ok') {
+            if (! $this->cache->ping()) {
                 $redisStatus = 'error: cache read mismatch';
                 $redisReady = false;
             }

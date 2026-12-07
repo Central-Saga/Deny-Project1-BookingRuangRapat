@@ -4,23 +4,26 @@ namespace App\Services;
 
 use App\DTOs\CreateBookingDTO;
 use App\DTOs\UpdateBookingDTO;
+use App\Infrastructure\Cache\Contracts\ApplicationCacheInterface;
 use App\Jobs\SendBookingNotification;
 use App\Models\Booking;
 use App\Models\Room;
 use App\Models\User;
 use App\Services\Contracts\BookingServiceInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Service Layer untuk Pemesanan Ruang Rapat.
  * Mengenkapsulasi seluruh logika bisnis transaksi booking, pessimistic locking,
- * query database, caching ketersediaan, dan dispatch notifikasi antrean.
+ * query database, dan dispatch notifikasi antrean (caching didelegasikan ke Infrastructure adapter).
  */
 class BookingService implements BookingServiceInterface
 {
+    public function __construct(
+        protected ApplicationCacheInterface $cache
+    ) {}
+
     /**
      * Mengambil daftar booking dengan filter per user, tanggal, dan ruangan.
      */
@@ -77,7 +80,7 @@ class BookingService implements BookingServiceInterface
         });
 
         SendBookingNotification::dispatch($booking->id, 'created');
-        Cache::forget('booking_availability');
+        $this->cache->forgetBookingAvailability();
 
         return $booking->load(['room', 'user', 'approver']);
     }
@@ -98,14 +101,7 @@ class BookingService implements BookingServiceInterface
                 ->paginate($perPage);
         };
 
-        // Fail-open: jika Redis/Cache store tidak tersedia, eksekusi query langsung ke database
-        try {
-            return Cache::remember($cacheKey, 30, $fetcher);
-        } catch (\Throwable $e) {
-            Log::warning('BookingService Cache fail-open fallback to DB: '.$e->getMessage());
-
-            return $fetcher();
-        }
+        return $this->cache->rememberFailOpen($cacheKey, 30, $fetcher, 'BookingService');
     }
 
     /**
@@ -133,7 +129,7 @@ class BookingService implements BookingServiceInterface
         });
 
         SendBookingNotification::dispatch($booking->id, 'approved');
-        Cache::forget('booking_availability');
+        $this->cache->forgetBookingAvailability();
 
         return $booking->load(['room', 'user', 'approver']);
     }
@@ -165,7 +161,7 @@ class BookingService implements BookingServiceInterface
         });
 
         SendBookingNotification::dispatch($booking->id, 'rejected');
-        Cache::forget('booking_availability');
+        $this->cache->forgetBookingAvailability();
 
         return $booking->load(['room', 'user', 'approver']);
     }
@@ -208,7 +204,7 @@ class BookingService implements BookingServiceInterface
         });
 
         SendBookingNotification::dispatch($booking->id, 'updated');
-        Cache::forget('booking_availability');
+        $this->cache->forgetBookingAvailability();
 
         return $booking->load(['room', 'user', 'approver']);
     }
@@ -238,7 +234,7 @@ class BookingService implements BookingServiceInterface
         });
 
         SendBookingNotification::dispatch($booking->id, 'cancelled');
-        Cache::forget('booking_availability');
+        $this->cache->forgetBookingAvailability();
 
         return $booking->load(['room', 'user', 'approver']);
     }
@@ -254,7 +250,7 @@ class BookingService implements BookingServiceInterface
             $booking->delete();
         });
 
-        Cache::forget('booking_availability');
+        $this->cache->forgetBookingAvailability();
     }
 
     /**
