@@ -7,6 +7,7 @@ import {
     createRoom,
     getApiCache,
     getRooms,
+    isAbortError,
     saveToken,
     setApiCache,
 } from './index';
@@ -57,8 +58,8 @@ describe('Frontend Centralized API Client & Data Layer (Audit 496 - Issue #164)'
                     if (normalized.endsWith('.test.ts') || normalized.endsWith('.test.tsx')) continue;
 
                     const content = fs.readFileSync(fullPath, 'utf8');
-                    // Cari pemanggilan fetch( yang bukan bagian dari nama fungsi/properti lain
-                    if (/(?<![\w$.])fetch\s*\(/.test(content)) {
+                    // Cari pemanggilan fetch( / window.fetch / globalThis.fetch / axios di luar api/
+                    if (/(?<![\w$.])fetch\s*\(|window\.fetch|globalThis\.fetch|\baxios\b/.test(content)) {
                         violations.push(normalized);
                     }
                 }
@@ -133,6 +134,58 @@ describe('Frontend Centralized API Client & Data Layer (Audit 496 - Issue #164)'
 
         // Request pertama harus ter-abort
         expect(abortSignalCaught).toBe(true);
+    });
+
+    it('mempertahankan pelacakan in-flight controller pada 3 request beruntun dan mengabaikan response lama', async () => {
+        const abortedIndices: number[] = [];
+        let callIndex = 0;
+
+        const fetchMock = vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
+            const idx = ++callIndex;
+            const signal = init?.signal;
+            const delayMs = idx === 1 ? 80 : idx === 2 ? 40 : 5;
+
+            return new Promise<Response>((resolve, reject) => {
+                const timer = setTimeout(() => {
+                    resolve(jsonResponse({ data: [{ id: idx, label: `result-${idx}` }], meta: { current_page: 1, last_page: 1 } }));
+                }, delayMs);
+
+                if (signal) {
+                    signal.addEventListener('abort', () => {
+                        clearTimeout(timer);
+                        abortedIndices.push(idx);
+                        const abortErr = new Error('The operation was aborted');
+                        abortErr.name = 'AbortError';
+                        reject(abortErr);
+                    });
+                }
+            });
+        });
+
+        vi.stubGlobal('fetch', fetchMock);
+
+        const req1 = getRooms().catch((err) => ({ aborted: isAbortError(err) }));
+        const req2 = getRooms().catch((err) => ({ aborted: isAbortError(err) }));
+        const req3 = getRooms();
+
+        const [res1, res2, res3] = await Promise.all([req1, req2, req3]);
+
+        // Request 1 & 2 harus ter-abort secara bersih (isAbortError === true), hanya Request 3 yang menang
+        expect(abortedIndices).toEqual([1, 2]);
+        expect(res1).toEqual({ aborted: true });
+        expect(res2).toEqual({ aborted: true });
+        expect(Array.isArray(res3)).toBe(true);
+        expect(res3).toHaveLength(1);
+        expect(res3[0].id).toBe(3);
+
+        // Pastikan setiap GET memakai cache: 'no-store' dan credentials: 'include'
+        expect(fetchMock).toHaveBeenCalledWith(
+            expect.any(String),
+            expect.objectContaining({
+                cache: 'no-store',
+                credentials: 'include',
+            })
+        );
     });
 
     it('menghapus token dan cache saat menerima respons 401 Unauthorized', async () => {

@@ -78,7 +78,7 @@ export function clearApiCache(): void {
  * Jika ada request sebelumnya dengan key yang sama yang masih berjalan,
  * request lama akan di-abort untuk mencegah race condition.
  */
-export function getOrCreateAbortSignal(key: string): AbortSignal {
+export function getOrCreateAbortSignal(key: string, externalSignal?: AbortSignal): AbortSignal {
     const existingController = inFlightControllers.get(key);
     if (existingController) {
         existingController.abort(); // Batalkan request lama yang belum selesai
@@ -86,12 +86,25 @@ export function getOrCreateAbortSignal(key: string): AbortSignal {
 
     const newController = new AbortController();
     inFlightControllers.set(key, newController);
+
+    if (externalSignal) {
+        if (externalSignal.aborted) {
+            newController.abort();
+        } else {
+            externalSignal.addEventListener('abort', () => newController.abort(), { once: true });
+        }
+    }
+
     return newController.signal;
 }
 
 /**
- * Selesaikan pelacakan in-flight request.
+ * Selesaikan pelacakan in-flight request tanpa menghapus controller milik request yang lebih baru.
  */
-export function finalizeInFlightRequest(key: string): void {
-    inFlightControllers.delete(key);
+export function finalizeInFlightRequest(key: string, signal?: AbortSignal): void {
+    const current = inFlightControllers.get(key);
+    if (!current) return;
+    if (!signal || current.signal === signal) {
+        inFlightControllers.delete(key);
+    }
 }

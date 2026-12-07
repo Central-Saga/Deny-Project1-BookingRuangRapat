@@ -15,6 +15,7 @@ import {
     getErrorMessage,
     getToken,
     hasToken,
+    isAbortError,
     saveToken,
     uploadFile,
     MAX_UPLOAD_FILE_SIZE,
@@ -45,6 +46,7 @@ export {
     getToken,
     hasToken,
     invalidateApiCache,
+    isAbortError,
     saveToken,
     setApiCache,
     uploadFile,
@@ -91,12 +93,17 @@ export async function login(email: string, password: string): Promise<{ token: s
     }).catch((err) => rethrowError(err, 'Email atau password salah'));
 }
 
-export async function getCurrentUser(): Promise<User> {
+export async function getCurrentUser(signal?: AbortSignal): Promise<User> {
     return apiClient<User>('/me', {
         method: 'GET',
         useCache: true,
         cacheTtlMs: 30000,
-    }).catch((err) => rethrowError(err, 'Gagal memeriksa sesi login.'));
+        preventRace: true,
+        signal,
+    }).catch((err) => {
+        if (isAbortError(err)) throw err;
+        return rethrowError(err, 'Gagal memeriksa sesi login.');
+    });
 }
 
 export async function logout(): Promise<void> {
@@ -117,8 +124,8 @@ export async function logout(): Promise<void> {
 // Rooms API
 // ==========================================
 
-export async function getRooms(): Promise<Room[]> {
-    return getAllPages<Room>('/v1/rooms', 'Gagal mengambil data ruangan');
+export async function getRooms(signal?: AbortSignal): Promise<Room[]> {
+    return getAllPages<Room>('/v1/rooms', 'Gagal mengambil data ruangan', signal);
 }
 
 export async function createRoom(payload: {
@@ -135,6 +142,7 @@ export async function createRoom(payload: {
         body: JSON.stringify(payload),
         cacheTag: 'rooms',
     }).catch((err) => rethrowError(err, 'Gagal menambahkan ruangan'));
+    invalidateApiCache('availability');
     return unwrapResponse(data);
 }
 
@@ -155,6 +163,7 @@ export async function updateRoom(
         body: JSON.stringify(payload),
         cacheTag: 'rooms',
     }).catch((err) => rethrowError(err, 'Gagal memperbarui ruangan'));
+    invalidateApiCache('availability');
     return unwrapResponse(data);
 }
 
@@ -163,18 +172,19 @@ export async function deleteRoom(id: number): Promise<void> {
         method: 'DELETE',
         cacheTag: 'rooms',
     }).catch((err) => rethrowError(err, 'Gagal menonaktifkan ruangan'));
+    invalidateApiCache('availability');
 }
 
 // ==========================================
 // Bookings API
 // ==========================================
 
-export async function getBookings(): Promise<Booking[]> {
-    return getAllPages<Booking>('/v1/bookings', 'Gagal mengambil data pemesanan');
+export async function getBookings(signal?: AbortSignal): Promise<Booking[]> {
+    return getAllPages<Booking>('/v1/bookings', 'Gagal mengambil data pemesanan', signal);
 }
 
-export async function getAvailability(): Promise<Booking[]> {
-    return getAllPages<Booking>('/v1/bookings/availability', 'Gagal mengambil ketersediaan ruangan');
+export async function getAvailability(signal?: AbortSignal): Promise<Booking[]> {
+    return getAllPages<Booking>('/v1/bookings/availability', 'Gagal mengambil ketersediaan ruangan', signal);
 }
 
 export async function createBooking(payload: {
@@ -258,8 +268,8 @@ export async function deleteBooking(id: number): Promise<void> {
 // Users API
 // ==========================================
 
-export async function getUsers(): Promise<User[]> {
-    return getAllPages<User>('/v1/users', 'Gagal mengambil data pengguna');
+export async function getUsers(signal?: AbortSignal): Promise<User[]> {
+    return getAllPages<User>('/v1/users', 'Gagal mengambil data pengguna', signal);
 }
 
 export async function createUser(payload: {
