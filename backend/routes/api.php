@@ -106,6 +106,8 @@ Route::middleware(['throttle:60,1,api', 'auth:sanctum'])->scopeBindings()->group
 
         Route::get('/queue/dashboard', [QueueMonitoringController::class, 'dashboard']);
         Route::get('/queue/failed-jobs', [QueueMonitoringController::class, 'failedJobs']);
+        Route::get('/admin/queue/dashboard', [QueueMonitoringController::class, 'dashboard']);
+        Route::get('/admin/queue/failed-jobs', [QueueMonitoringController::class, 'failedJobs']);
         Route::post('/queue/failed-jobs/retry-all', [QueueMonitoringController::class, 'retryAll']);
         Route::post('/queue/failed-jobs/{id}/retry', [QueueMonitoringController::class, 'retryJob']);
         Route::delete('/queue/failed-jobs/{id}', [QueueMonitoringController::class, 'deleteJob']);

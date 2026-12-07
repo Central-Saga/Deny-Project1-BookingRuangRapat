@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Resources\BookingResource;
+use App\Http\Resources\RoomResource;
 use App\Jobs\CancelExpiredBookingsJob;
 use App\Models\Booking;
 use App\Models\Room;
@@ -35,8 +36,13 @@ class ApiOptimizationAndQueryCounterAuditTest extends TestCase
         $code = file_get_contents($jobFile);
         $this->assertIsString($code);
 
-        // Audit requirement: 0 get()/all() di batch jobs
-        $this->assertDoesNotMatchRegularExpression('/->(get|all)\s*\(/i', $code, 'Batch job tidak boleh memanggil ->get() atau ->all()');
+        // Audit requirement: 0 get()/all() di seluruh batch jobs
+        $jobFiles = glob(app_path('Jobs/*.php')) ?: [];
+        $this->assertNotEmpty($jobFiles);
+        foreach ($jobFiles as $file) {
+            $jobCode = (string) file_get_contents($file);
+            $this->assertDoesNotMatchRegularExpression('/->(get|all)\s*\(|::all\s*\(/i', $jobCode, 'Job '.basename($file).' tidak boleh memanggil ->get() atau ::all()');
+        }
         $this->assertStringContainsString('->cursor()', $code, 'Batch job harus menggunakan ->cursor() untuk streaming data O(1)');
 
         // Verifikasi fungsionalitas job
@@ -100,6 +106,20 @@ class ApiOptimizationAndQueryCounterAuditTest extends TestCase
         $loadedSerialized = $loadedResource->toArray(Request::create('/api/v1/bookings', 'GET'));
 
         $this->assertNotInstanceOf(MissingValue::class, $loadedSerialized['room']);
+
+        // 3. Verifikasi RoomResource memakai whenLoaded/whenCounted tanpa lazy loading
+        $rawRoom = Room::find($room->id);
+        $this->assertNotNull($rawRoom);
+        $rawRoom->unsetRelations();
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $roomSerialized = (new RoomResource($rawRoom))->toArray(Request::create('/api/v1/rooms', 'GET'));
+        $roomQueries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $this->assertEmpty($roomQueries, 'RoomResource tidak boleh memicu lazy loading saat relasi belum dimuat');
+        $this->assertInstanceOf(MissingValue::class, $roomSerialized['bookings_count']);
     }
 
     public function test_query_counter_per_endpoint_is_less_than_or_equal_to_10_queries(): void
@@ -167,6 +187,27 @@ class ApiOptimizationAndQueryCounterAuditTest extends TestCase
 
         $responseFailedJobs->assertOk();
         $this->assertLessThanOrEqual(10, $queriesFailedJobs, "Query count untuk GET /api/v1/queue/failed-jobs ({$queriesFailedJobs}) melebihi ambang batas ≤ 10");
+
+        // Endpoint 6: GET /api/v1/admin/queue/failed-jobs (alias admin)
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $responseAdminFailedJobs = $this->actingAs($admin)->getJson('/api/v1/admin/queue/failed-jobs?page=1&per_page=25');
+        $queriesAdminFailedJobs = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        $responseAdminFailedJobs->assertOk();
+        $this->assertLessThanOrEqual(10, $queriesAdminFailedJobs, "Query count untuk GET /api/v1/admin/queue/failed-jobs ({$queriesAdminFailedJobs}) melebihi ambang batas ≤ 10");
+
+        // Endpoint 7: GET /api/v1/bookings dengan filter date + room_id + pagination
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $responseFiltered = $this->actingAs($admin)->getJson('/api/v1/bookings?date='.now()->toDateString().'&room_id='.$rooms->first()->id.'&page=1&per_page=10');
+        $queriesFiltered = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        $responseFiltered->assertOk()
+            ->assertJsonStructure(['data', 'meta' => ['current_page', 'last_page', 'per_page', 'total']]);
+        $this->assertLessThanOrEqual(10, $queriesFiltered);
     }
 
     public function test_status_code_matrix_for_crud_resources(): void
