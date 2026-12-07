@@ -44,7 +44,7 @@ describe('Frontend Error Resilience, Error Boundaries, and Deep Links Audit (#17
     });
 
     describe('2. Pemeriksaan Error Boundary per Route Group (cek error.tsx > 0)', () => {
-        const routeGroups = ['dashboard', 'admin', 'ruangan', 'jadwal', 'riwayat'];
+        const routeGroups = ['dashboard', 'admin', 'ruangan', 'jadwal', 'riwayat', 'login'];
 
         it.each(routeGroups)('memastikan rute segmen %s memiliki error.tsx sendiri', (route) => {
             const routeErrorPath = path.join(appDir, route, 'error.tsx');
@@ -72,8 +72,8 @@ describe('Frontend Error Resilience, Error Boundaries, and Deep Links Audit (#17
             }
 
             countErrorFiles(appDir);
-            // 1 root error.tsx + 1 global-error.tsx + 5 route group error.tsx = 7 error boundaries
-            expect(errorBoundaryCount).toBeGreaterThanOrEqual(7);
+            // 1 root error.tsx + 1 global-error.tsx + 6 route group error.tsx = 8 error boundaries
+            expect(errorBoundaryCount).toBeGreaterThanOrEqual(8);
         });
     });
 
