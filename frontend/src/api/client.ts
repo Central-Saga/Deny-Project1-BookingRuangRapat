@@ -222,6 +222,13 @@ function detectTagFromPath(path: string): string | undefined {
     return undefined;
 }
 
+export function isAbortError(err: unknown): boolean {
+    if (!err) return false;
+    if (err instanceof Error && err.name === 'AbortError') return true;
+    if (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError') return true;
+    return typeof err === 'object' && 'name' in err && err.name === 'AbortError';
+}
+
 /**
  * Satu-satunya modul client terpusat untuk semua HTTP network request (0 di luar api/).
  * Menyediakan:
@@ -257,7 +264,7 @@ export async function apiClient<T = unknown>(endpoint: string, options: RequestO
     // 2. Proteksi Race Condition
     let signal = restOptions.signal;
     if (preventRace && method === 'GET') {
-        signal = getOrCreateAbortSignal(cacheKey);
+        signal = getOrCreateAbortSignal(cacheKey, restOptions.signal ?? undefined);
     }
 
     // 3. Gabungkan Headers
@@ -285,17 +292,18 @@ export async function apiClient<T = unknown>(endpoint: string, options: RequestO
         response = await fetch(url, {
             ...restOptions,
             credentials: restOptions.credentials ?? 'include',
+            cache: restOptions.cache ?? 'no-store',
             headers: requestHeaders,
             signal,
         });
     } catch (err: unknown) {
-        if (err instanceof Error && err.name === 'AbortError') {
+        if (isAbortError(err)) {
             throw err; // Lempar abort error tanpa fallback koneksi
         }
         throw new Error('Tidak dapat terhubung ke server API. Periksa koneksi dan coba lagi.');
     } finally {
         if (preventRace && method === 'GET') {
-            finalizeInFlightRequest(cacheKey);
+            finalizeInFlightRequest(cacheKey, signal ?? undefined);
         }
     }
 
@@ -354,7 +362,7 @@ export type PageResponse<T> = {
     meta?: { current_page?: number; last_page?: number; per_page?: number; total?: number };
 };
 
-export async function getAllPages<T>(path: string, fallback: string): Promise<T[]> {
+export async function getAllPages<T>(path: string, fallback: string, signal?: AbortSignal): Promise<T[]> {
     const items: T[] = [];
     let page = 1;
     let lastPage = 1;
@@ -365,7 +373,11 @@ export async function getAllPages<T>(path: string, fallback: string): Promise<T[
         const payload = await apiClient<PageResponse<T>>(endpoint, {
             useCache: true,
             preventRace: true,
+            signal,
         }).catch((err) => {
+            if (isAbortError(err)) {
+                throw err;
+            }
             throw new Error(err.message || fallback);
         });
 

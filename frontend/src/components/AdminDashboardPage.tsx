@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { ApiError, approveBooking, clearToken, createRoom, createUser, deleteRoom, getBookings, getRooms, getUsers, logout, rejectBooking, updateRoom, updateUser } from '@/api';
+import { ApiError, approveBooking, clearToken, createRoom, createUser, deleteRoom, getBookings, getRooms, getUsers, isAbortError, logout, rejectBooking, updateRoom, updateUser } from '@/api';
 import { FileUpload } from '@/components/FileUpload';
 import type { Booking, Room, User } from '@/types';
 
@@ -56,13 +56,47 @@ export default function AdminDashboardPage({ user }: { user: User }) {
     const [userFormError, setUserFormError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
 
+    const loadSeqRef = useRef(0);
+    const loadAbortRef = useRef<AbortController | null>(null);
+
     async function loadData() {
-        try { setLoading(true); const [nextBookings, nextRooms, nextUsers] = await Promise.all([getBookings(), getRooms(), getUsers()]); setBookings(nextBookings); setRooms(nextRooms); setUsers(nextUsers); setError(null); }
-        catch (loadError: unknown) { setError(loadError instanceof Error ? loadError.message : 'Gagal memuat data admin'); }
-        finally { setLoading(false); }
+        loadAbortRef.current?.abort();
+        const controller = new AbortController();
+        loadAbortRef.current = controller;
+        const requestId = ++loadSeqRef.current;
+
+        try {
+            setLoading(true);
+            const [nextBookings, nextRooms, nextUsers] = await Promise.all([
+                getBookings(controller.signal),
+                getRooms(controller.signal),
+                getUsers(controller.signal),
+            ]);
+            if (requestId !== loadSeqRef.current || controller.signal.aborted) {
+                return;
+            }
+            setBookings(nextBookings);
+            setRooms(nextRooms);
+            setUsers(nextUsers);
+            setError(null);
+        } catch (loadError: unknown) {
+            if (isAbortError(loadError) || requestId !== loadSeqRef.current) {
+                return;
+            }
+            setError(loadError instanceof Error ? loadError.message : 'Gagal memuat data admin');
+        } finally {
+            if (requestId === loadSeqRef.current) {
+                setLoading(false);
+            }
+        }
     }
 
-    useEffect(() => { void loadData(); }, []);
+    useEffect(() => {
+        void loadData();
+        return () => {
+            loadAbortRef.current?.abort();
+        };
+    }, []);
 
     useEffect(() => {
         function handleGlobalKeyDown(event: KeyboardEvent) {

@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { ApiError, cancelBooking, clearToken, createBooking, deleteBooking, getAvailability, getBookings, getCurrentUser, getRooms, getToken, hasToken, login, logout, saveToken, updateBooking } from '@/api';
+import { ApiError, cancelBooking, clearToken, createBooking, deleteBooking, getAvailability, getBookings, getCurrentUser, getRooms, getToken, hasToken, isAbortError, login, logout, saveToken, updateBooking } from '@/api';
 import { Booking, Room, User } from '@/types';
 import { bookingSchema } from '@/lib/validations/bookingSchema';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -163,37 +163,68 @@ export default function Dashboard() {
         return `${date}T${time}:00+07:00`;
     }
 
+    const loadSeqRef = useRef(0);
+    const loadAbortRef = useRef<AbortController | null>(null);
+
+    useEffect(() => () => {
+        loadAbortRef.current?.abort();
+    }, []);
+
     async function loadData() {
+        loadAbortRef.current?.abort();
+        const controller = new AbortController();
+        loadAbortRef.current = controller;
+        const requestId = ++loadSeqRef.current;
+
         try {
             setLoading(true);
-            const [roomsData, bookingsData, availabilityData] = await Promise.all([getRooms(), getBookings(), getAvailability()]);
+            const [roomsData, bookingsData, availabilityData] = await Promise.all([
+                getRooms(controller.signal),
+                getBookings(controller.signal),
+                getAvailability(controller.signal),
+            ]);
+            if (requestId !== loadSeqRef.current || controller.signal.aborted) {
+                return;
+            }
             setRooms(roomsData);
             setBookings(bookingsData);
             setAvailabilityBookings(availabilityData);
             setError(null);
         } catch (loadError: unknown) {
+            if (isAbortError(loadError) || requestId !== loadSeqRef.current) {
+                return;
+            }
             setError(errorMessage(loadError, 'Gagal memuat data dari server'));
         } finally {
-            setLoading(false);
+            if (requestId === loadSeqRef.current) {
+                setLoading(false);
+            }
         }
     }
 
     useEffect(() => {
+        let cancelled = false;
+        const controller = new AbortController();
+
         async function initializeAuth() {
             setAuthLoading(true);
             setAuthError(null);
             const token = getToken();
             if (!token) {
-                setAuthLoading(false);
+                if (!cancelled) setAuthLoading(false);
                 return;
             }
             try {
-                const currentUser = await getCurrentUser();
+                const currentUser = await getCurrentUser(controller.signal);
+                if (cancelled) return;
                 setUser(currentUser);
                 if (currentUser.role === 'admin' && pathname !== '/admin') router.replace('/admin');
                 if (currentUser.role === 'karyawan' && (pathname === '/admin' || pathname === '/' || pathname === '/login')) router.replace('/dashboard');
                 if (currentUser.role !== 'admin') await loadData();
             } catch (authFailure: unknown) {
+                if (cancelled || isAbortError(authFailure)) {
+                    return;
+                }
                 if (hasToken()) {
                     // Server offline/5xx tidak sama dengan token kedaluwarsa.
                     setAuthError(errorMessage(authFailure, 'Tidak dapat memeriksa sesi.'));
@@ -201,10 +232,17 @@ export default function Dashboard() {
                     setUser(null);
                 }
             } finally {
-                setAuthLoading(false);
+                if (!cancelled) {
+                    setAuthLoading(false);
+                }
             }
         }
         void initializeAuth();
+
+        return () => {
+            cancelled = true;
+            controller.abort();
+        };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [authRetry]);
 
