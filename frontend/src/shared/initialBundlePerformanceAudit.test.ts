@@ -22,10 +22,16 @@ describe('Initial Bundle Size & Performance Audit (#169)', () => {
 
         const content = fs.readFileSync(dashboardPagePath, 'utf-8');
 
-        // Memastikan dynamic import digunakan untuk AdminDashboardPage, BookingCalendar, dan BookingModal
+        // Memastikan dynamic import digunakan untuk AdminDashboardPage, BookingCalendar, BookingModal, dan bookingSchema
         expect(content).toContain("dynamic(() => import('./AdminDashboardPage')");
         expect(content).toContain("dynamic(() => import('@/components/BookingCalendar')");
         expect(content).toContain("dynamic(() => import('@/components/BookingModal')");
+        expect(content).toContain("await import('@/lib/validations/bookingSchema')");
+
+        // Memastikan runtime parser di src/api/parsers.ts tidak menarik zod ke initial bundle
+        const parsersPath = path.join(frontendDir, 'api', 'parsers.ts');
+        const parsersContent = fs.readFileSync(parsersPath, 'utf-8');
+        expect(parsersContent).not.toContain("from 'zod'");
     });
 
     it('memastikan script analyzer terpasang di package.json dan scripts/analyze-bundle.mjs tersedia', () => {

@@ -1,111 +1,66 @@
 /**
- * Runtime Response Parsers berbasis Zod untuk kontrak OpenAPI (Audit 496 MNT - Issue #168).
- * Menjamin 0 pemaksaan tipe pada respons API dan menolak payload rusak secara terprediksi.
+ * Runtime Response Parsers zero-dependency untuk kontrak OpenAPI (Audit 496 MNT & OPT - Issue #168, #169).
+ * Menjamin 0 pemaksaan tipe pada respons API, menolak payload rusak secara terprediksi,
+ * dan menjaga initial JS bundle tetap ringan (tanpa menarik library validator ke bundle awal).
  */
 
-import { z } from 'zod';
 import type { AuthResponse, Booking, Room, User } from '@/types';
 
-const userSchema = z.object({
-    id: z.number(),
-    name: z.string(),
-    email: z.string(),
-    role: z.enum(['admin', 'karyawan']),
-    status: z.enum(['active', 'inactive']).optional(),
-    created_at: z.string().nullable().optional(),
-});
-
-const roomSchema = z.object({
-    id: z.number(),
-    name: z.string(),
-    capacity: z.number(),
-    location: z.string().nullable().optional(),
-    facilities: z.array(z.string()).nullable().optional(),
-    description: z.string().nullable().optional(),
-    is_active: z.boolean(),
-    created_at: z.string().nullable().optional(),
-});
-
-const bookingSchema = z.object({
-    id: z.number(),
-    room_id: z.number(),
-    user_id: z.number().optional(),
-    title: z.string(),
-    participant_count: z.number(),
-    start_time: z.string(),
-    end_time: z.string(),
-    status: z.enum(['pending', 'approved', 'rejected', 'cancelled']),
-    notes: z.string().nullable().optional(),
-    cancellation_reason: z.string().nullable().optional(),
-    approval_notes: z.string().nullable().optional(),
-    approved_by: z.number().nullable().optional(),
-    approver: userSchema.nullable().optional(),
-    decided_at: z.string().nullable().optional(),
-    created_at: z.string().nullable().optional(),
-    user: userSchema.optional(),
-    room: roomSchema.optional(),
-});
-
-const authResponseSchema = z.object({
-    success: z.boolean().optional(),
-    status: z.boolean().optional(),
-    message: z.string().optional(),
-    token: z.string().min(1),
-    user: userSchema,
-});
-
-function toUser(parsed: z.infer<typeof userSchema>): User {
-    return {
-        id: parsed.id,
-        name: parsed.name,
-        email: parsed.email,
-        role: parsed.role,
-        status: parsed.status ?? 'active',
-        created_at: parsed.created_at ?? undefined,
-    };
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
-function toRoom(parsed: z.infer<typeof roomSchema>): Room {
-    return {
-        id: parsed.id,
-        name: parsed.name,
-        capacity: parsed.capacity,
-        location: parsed.location ?? undefined,
-        facilities: parsed.facilities ?? undefined,
-        description: parsed.description ?? undefined,
-        is_active: parsed.is_active,
-        created_at: parsed.created_at ?? undefined,
-    };
+function isUserRole(value: unknown): value is User['role'] {
+    return value === 'admin' || value === 'karyawan';
 }
 
-function toBooking(parsed: z.infer<typeof bookingSchema>): Booking {
-    return {
-        id: parsed.id,
-        room_id: parsed.room_id,
-        user_id: parsed.user_id ?? parsed.user?.id ?? 0,
-        title: parsed.title,
-        participant_count: parsed.participant_count,
-        start_time: parsed.start_time,
-        end_time: parsed.end_time,
-        status: parsed.status,
-        notes: parsed.notes,
-        cancellation_reason: parsed.cancellation_reason,
-        approval_notes: parsed.approval_notes,
-        approved_by: parsed.approved_by,
-        approver: parsed.approver ? toUser(parsed.approver) : parsed.approver,
-        decided_at: parsed.decided_at,
-        created_at: parsed.created_at ?? undefined,
-        user: parsed.user ? toUser(parsed.user) : undefined,
-        room: parsed.room ? toRoom(parsed.room) : undefined,
-    };
+function isUserStatus(value: unknown): value is User['status'] {
+    return value === 'active' || value === 'inactive';
+}
+
+function isBookingStatus(value: unknown): value is Booking['status'] {
+    return value === 'pending' || value === 'approved' || value === 'rejected' || value === 'cancelled';
+}
+
+function isOptionalNullableString(value: unknown): value is string | null | undefined {
+    return value === undefined || value === null || typeof value === 'string';
+}
+
+function isOptionalNullableNumber(value: unknown): value is number | null | undefined {
+    return value === undefined || value === null || typeof value === 'number';
+}
+
+function isOptionalStringArray(value: unknown): value is string[] | null | undefined {
+    if (value === undefined || value === null) return true;
+    return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
 export function parseUser(raw: unknown): User {
-    const result = userSchema.safeParse(raw);
-    if (!result.success) {
+    if (!isRecord(raw)) {
         throw new Error('Respons API User tidak sesuai skema OpenAPI.');
     }
-    return toUser(result.data);
+
+    const { id, name, email, role, status, created_at } = raw;
+
+    if (
+        typeof id !== 'number' ||
+        typeof name !== 'string' ||
+        typeof email !== 'string' ||
+        !isUserRole(role) ||
+        (status !== undefined && !isUserStatus(status)) ||
+        !isOptionalNullableString(created_at)
+    ) {
+        throw new Error('Respons API User tidak sesuai skema OpenAPI.');
+    }
+
+    return {
+        id,
+        name,
+        email,
+        role,
+        status: status ?? 'active',
+        created_at: created_at ?? undefined,
+    };
 }
 
 export function parseUserList(raw: unknown): User[] {
@@ -116,11 +71,35 @@ export function parseUserList(raw: unknown): User[] {
 }
 
 export function parseRoom(raw: unknown): Room {
-    const result = roomSchema.safeParse(raw);
-    if (!result.success) {
+    if (!isRecord(raw)) {
         throw new Error('Respons API Room tidak sesuai skema OpenAPI.');
     }
-    return toRoom(result.data);
+
+    const { id, name, capacity, location, facilities, description, is_active, created_at } = raw;
+
+    if (
+        typeof id !== 'number' ||
+        typeof name !== 'string' ||
+        typeof capacity !== 'number' ||
+        typeof is_active !== 'boolean' ||
+        !isOptionalNullableString(location) ||
+        !isOptionalStringArray(facilities) ||
+        !isOptionalNullableString(description) ||
+        !isOptionalNullableString(created_at)
+    ) {
+        throw new Error('Respons API Room tidak sesuai skema OpenAPI.');
+    }
+
+    return {
+        id,
+        name,
+        capacity,
+        location: location ?? undefined,
+        facilities: facilities ?? undefined,
+        description: description ?? undefined,
+        is_active,
+        created_at: created_at ?? undefined,
+    };
 }
 
 export function parseRoomList(raw: unknown): Room[] {
@@ -131,11 +110,72 @@ export function parseRoomList(raw: unknown): Room[] {
 }
 
 export function parseBooking(raw: unknown): Booking {
-    const result = bookingSchema.safeParse(raw);
-    if (!result.success) {
+    if (!isRecord(raw)) {
         throw new Error('Respons API Booking tidak sesuai skema OpenAPI.');
     }
-    return toBooking(result.data);
+
+    const {
+        id,
+        room_id,
+        user_id,
+        title,
+        participant_count,
+        start_time,
+        end_time,
+        status,
+        notes,
+        cancellation_reason,
+        approval_notes,
+        approved_by,
+        approver,
+        decided_at,
+        created_at,
+        user,
+        room,
+    } = raw;
+
+    if (
+        typeof id !== 'number' ||
+        typeof room_id !== 'number' ||
+        (user_id !== undefined && typeof user_id !== 'number') ||
+        typeof title !== 'string' ||
+        typeof participant_count !== 'number' ||
+        typeof start_time !== 'string' ||
+        typeof end_time !== 'string' ||
+        !isBookingStatus(status) ||
+        !isOptionalNullableString(notes) ||
+        !isOptionalNullableString(cancellation_reason) ||
+        !isOptionalNullableString(approval_notes) ||
+        !isOptionalNullableNumber(approved_by) ||
+        !isOptionalNullableString(decided_at) ||
+        !isOptionalNullableString(created_at)
+    ) {
+        throw new Error('Respons API Booking tidak sesuai skema OpenAPI.');
+    }
+
+    const parsedUser = user !== undefined ? parseUser(user) : undefined;
+    const parsedApprover = approver === null ? null : approver !== undefined ? parseUser(approver) : undefined;
+    const parsedRoom = room !== undefined ? parseRoom(room) : undefined;
+
+    return {
+        id,
+        room_id,
+        user_id: user_id ?? parsedUser?.id ?? 0,
+        title,
+        participant_count,
+        start_time,
+        end_time,
+        status,
+        notes,
+        cancellation_reason,
+        approval_notes,
+        approved_by,
+        approver: parsedApprover,
+        decided_at,
+        created_at: created_at ?? undefined,
+        user: parsedUser,
+        room: parsedRoom,
+    };
 }
 
 export function parseBookingList(raw: unknown): Booking[] {
@@ -146,12 +186,27 @@ export function parseBookingList(raw: unknown): Booking[] {
 }
 
 export function parseAuthResponse(raw: unknown): AuthResponse {
-    const result = authResponseSchema.safeParse(raw);
-    if (!result.success) {
+    if (!isRecord(raw)) {
         throw new Error('Respons API Login tidak sesuai skema OpenAPI.');
     }
+
+    const { token, user, success, status, message } = raw;
+
+    if (
+        typeof token !== 'string' ||
+        token.length === 0 ||
+        (success !== undefined && typeof success !== 'boolean') ||
+        (status !== undefined && typeof status !== 'boolean') ||
+        (message !== undefined && typeof message !== 'string')
+    ) {
+        throw new Error('Respons API Login tidak sesuai skema OpenAPI.');
+    }
+
     return {
-        ...result.data,
-        user: toUser(result.data.user),
+        success,
+        status,
+        message,
+        token,
+        user: parseUser(user),
     };
 }
