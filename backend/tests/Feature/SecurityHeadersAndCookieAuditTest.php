@@ -161,6 +161,39 @@ class SecurityHeadersAndCookieAuditTest extends TestCase
     }
 
     /**
+     * Audit 496 Parameter SEC (Issue #176):
+     * Simulasi `curl -I` (HEAD request) serta respons error (404) tetap menyertakan
+     * seluruh header keamanan dasar tanpa `unsafe-inline` dan tanpa `X-Powered-By`,
+     * serta Dockerfile menonaktifkan `expose_php`.
+     */
+    public function test_head_requests_and_error_responses_include_all_security_headers_without_x_powered_by(): void
+    {
+        $responses = [
+            'HEAD /' => $this->call('HEAD', '/'),
+            'HEAD /api/v1/rooms' => $this->call('HEAD', '/api/v1/rooms'),
+            'GET /api/v1/tidak-ditemukan' => $this->getJson('/api/v1/tidak-ditemukan'),
+        ];
+
+        foreach ($responses as $label => $response) {
+            $response->assertHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+            $response->assertHeader('X-Content-Type-Options', 'nosniff');
+            $response->assertHeader('X-Frame-Options', 'SAMEORIGIN');
+            $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+            $response->assertHeader('Permissions-Policy');
+
+            $csp = (string) $response->headers->get('Content-Security-Policy');
+            $this->assertNotEmpty($csp, "{$label} harus memiliki Content-Security-Policy.");
+            $this->assertStringNotContainsString('unsafe-inline', $csp, "{$label} CSP tidak boleh mengandung unsafe-inline.");
+            $this->assertStringContainsString("frame-ancestors 'self'", $csp);
+            $this->assertFalse($response->headers->has('X-Powered-By'), "{$label} tidak boleh mengekspos X-Powered-By.");
+        }
+
+        $dockerfile = file_get_contents(base_path('Dockerfile'));
+        $this->assertIsString($dockerfile);
+        $this->assertStringContainsString('expose_php = Off', $dockerfile);
+    }
+
+    /**
      * Audit 496 Parameter SEC (Issue #160):
      * CookieBearerTokenMiddleware memungkinkan request otentikasi menggunakan httpOnly cookie.
      */
