@@ -38,7 +38,7 @@ class AuthController extends Controller
         $user = $authData['user'];
         $token = $authData['token'];
         $cookieMinutes = $authData['cookieMinutes'];
-        $secure = $request->isSecure();
+        $secure = $this->shouldUseSecureCookie();
 
         return response()->json([
             'success' => true,
@@ -67,15 +67,17 @@ class AuthController extends Controller
         $request->setUserResolver(fn () => null);
         auth()->forgetGuards();
 
+        $secure = $this->shouldUseSecureCookie();
+
         return response()->json([
             'status' => true,
             'message' => 'Logout berhasil',
             'data' => null,
             'errors' => [],
             'success' => true,
-        ])->withoutCookie('meetspace_auth_token', '/')
-            ->withoutCookie('auth_token', '/')
-            ->withoutCookie('token', '/');
+        ])->cookie('meetspace_auth_token', '', -2628000, '/', null, $secure, true, false, 'Lax')
+            ->cookie('auth_token', '', -2628000, '/', null, $secure, true, false, 'Lax')
+            ->cookie('token', '', -2628000, '/', null, $secure, true, false, 'Lax');
     }
 
     public function changePassword(ChangePasswordRequest $request): JsonResponse
@@ -83,9 +85,9 @@ class AuthController extends Controller
         $user = $request->user();
         abort_unless($user, 401, 'Autentikasi diperlukan.');
 
-        $currentPassword = (string) ($request->input('current_password') ?? $request->input('old_password'));
+        $dto = ChangePasswordDTO::fromRequest($request);
 
-        if (! Hash::check($currentPassword, $user->password)) {
+        if (! Hash::check($dto->currentPassword, $user->password)) {
             return response()->json([
                 'success' => false,
                 'status' => false,
@@ -97,11 +99,12 @@ class AuthController extends Controller
             ], 422);
         }
 
-        $dto = ChangePasswordDTO::fromRequest($request);
         $this->authService->changePassword($user, $dto);
 
         $request->setUserResolver(fn () => null);
         auth()->forgetGuards();
+
+        $secure = $this->shouldUseSecureCookie();
 
         return response()->json([
             'success' => true,
@@ -109,6 +112,19 @@ class AuthController extends Controller
             'message' => 'Password berhasil diubah. Semua sesi login lama telah dicabut.',
             'data' => null,
             'errors' => [],
-        ]);
+        ])->cookie('meetspace_auth_token', '', -2628000, '/', null, $secure, true, false, 'Lax')
+            ->cookie('auth_token', '', -2628000, '/', null, $secure, true, false, 'Lax')
+            ->cookie('token', '', -2628000, '/', null, $secure, true, false, 'Lax');
+    }
+
+    /**
+     * Audit 496 Parameter SEC (b11.13 / Issue #160):
+     * Flag Secure diaktifkan secara default (true) untuk cookie otentikasi.
+     */
+    private function shouldUseSecureCookie(): bool
+    {
+        $configured = config('session.secure');
+
+        return $configured === null ? true : (bool) $configured;
     }
 }

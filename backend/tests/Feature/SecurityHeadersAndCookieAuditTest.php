@@ -41,9 +41,30 @@ class SecurityHeadersAndCookieAuditTest extends TestCase
         $cookie = $response->getCookie('meetspace_auth_token', false);
         $this->assertNotNull($cookie, 'Cookie meetspace_auth_token harus disetel');
         $this->assertTrue($cookie->isHttpOnly(), 'Cookie meetspace_auth_token harus memiliki flag httpOnly');
+        $this->assertTrue($cookie->isSecure(), 'Cookie meetspace_auth_token harus memiliki flag Secure');
         $this->assertSame('lax', strtolower((string) $cookie->getSameSite()), 'Cookie SameSite harus Lax');
+        $this->assertSame('/', $cookie->getPath(), 'Cookie Path harus /');
 
-        // Uji juga rute v1/login
+        // Verifikasi Set-Cookie header mentah mengandung HttpOnly, Secure, SameSite=Lax, Path=/
+        $setCookieHeaders = $response->headers->getCookies();
+        $this->assertNotEmpty($setCookieHeaders);
+        $rawCookieString = (string) $cookie;
+        $this->assertStringContainsStringIgnoringCase('httponly', $rawCookieString);
+        $this->assertStringContainsStringIgnoringCase('secure', $rawCookieString);
+        $this->assertStringContainsStringIgnoringCase('samesite=lax', $rawCookieString);
+
+        // Uji juga rute /api/auth/login dan /api/v1/login
+        $responseAuth = $this->postJson('/api/auth/login', [
+            'email' => 'karyawan.sec@example.com',
+            'password' => 'Secret123!',
+        ]);
+        $responseAuth->assertOk()
+            ->assertPlainCookie('meetspace_auth_token');
+        $authCookie = $responseAuth->getCookie('meetspace_auth_token', false);
+        $this->assertNotNull($authCookie);
+        $this->assertTrue($authCookie->isHttpOnly());
+        $this->assertTrue($authCookie->isSecure());
+
         $responseV1 = $this->postJson('/api/v1/login', [
             'email' => 'karyawan.sec@example.com',
             'password' => 'Secret123!',
@@ -198,5 +219,147 @@ class SecurityHeadersAndCookieAuditTest extends TestCase
         $response->assertCookieExpired('meetspace_auth_token');
         $response->assertCookieExpired('auth_token');
         $response->assertCookieExpired('token');
+
+        $expiredCookie = $response->getCookie('meetspace_auth_token', false);
+        $this->assertNotNull($expiredCookie);
+        $this->assertTrue($expiredCookie->isHttpOnly());
+        $this->assertTrue($expiredCookie->isSecure());
+        $this->assertSame('lax', strtolower((string) $expiredCookie->getSameSite()));
+    }
+
+    /**
+     * Audit 496 Parameter SEC (b10.8 / Issue #160):
+     * POST /api/auth/logout mencabut token di server dan menghapus cookie;
+     * request berikutnya ke /api/auth/me (via Bearer maupun Cookie) selalu mengembalikan 401.
+     */
+    public function test_auth_logout_revokes_token_and_subsequent_auth_me_returns_401(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'logout.audit@example.com',
+            'password' => Hash::make('Secret123!'),
+            'status' => 'active',
+            'role' => 'karyawan',
+        ]);
+
+        $loginResponse = $this->postJson('/api/auth/login', [
+            'email' => 'logout.audit@example.com',
+            'password' => 'Secret123!',
+        ])->assertOk();
+
+        $token = $loginResponse->json('token');
+        $this->assertNotEmpty($token);
+
+        // Sebelum logout, /api/auth/me berhasil diakses via Bearer maupun Cookie
+        $this->withToken($token)->getJson('/api/auth/me')
+            ->assertOk()
+            ->assertJsonPath('email', 'logout.audit@example.com');
+
+        $this->flushHeaders();
+        auth()->forgetGuards();
+
+        $this->withHeaders(['Cookie' => "meetspace_auth_token={$token}"])
+            ->getJson('/api/auth/me')
+            ->assertOk()
+            ->assertJsonPath('email', 'logout.audit@example.com');
+
+        // Logout via POST /api/auth/logout menggunakan Cookie
+        $logoutResponse = $this->withHeaders(['Cookie' => "meetspace_auth_token={$token}"])
+            ->postJson('/api/auth/logout');
+
+        $logoutResponse->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertCookieExpired('meetspace_auth_token')
+            ->assertCookieExpired('auth_token')
+            ->assertCookieExpired('token');
+
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+
+        // Request ulang dengan token lama via Bearer HARUS 401
+        $this->flushHeaders();
+        auth()->forgetGuards();
+        $this->withToken($token)->getJson('/api/auth/me')->assertUnauthorized();
+
+        // Request ulang dengan token lama via Cookie HARUS 401
+        $this->flushHeaders();
+        auth()->forgetGuards();
+        $this->withHeaders(['Cookie' => "meetspace_auth_token={$token}"])
+            ->getJson('/api/auth/me')
+            ->assertUnauthorized();
+    }
+
+    /**
+     * Audit 496 Parameter SEC (b10.9 / Issue #160):
+     * POST /api/auth/change-password menerima payload standar (current_password + new_password,
+     * old_password + new_password, camelCase) mengembalikan 200, mencabut SEMUA token lama,
+     * dan penggunaan ulang token lama ke /api/auth/me mengembalikan 401 (bukan 404).
+     */
+    public function test_auth_change_password_accepts_standard_payloads_and_revokes_all_tokens(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'chpass.audit@example.com',
+            'password' => Hash::make('OldSecret123!'),
+            'status' => 'active',
+            'role' => 'karyawan',
+        ]);
+
+        // Buat 2 sesi aktif berbeda
+        $token1 = $user->createToken('session-1')->plainTextToken;
+        $token2 = $user->createToken('session-2')->plainTextToken;
+        $this->assertDatabaseCount('personal_access_tokens', 2);
+
+        // Uji format payload { current_password, new_password } tanpa confirmation
+        $changeResponse = $this->withToken($token1)->postJson('/api/auth/change-password', [
+            'current_password' => 'OldSecret123!',
+            'new_password' => 'NewSecret123!',
+        ]);
+
+        $changeResponse->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertCookieExpired('meetspace_auth_token');
+
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+
+        // Kedua token lama harus langsung ditolak dengan 401 pada /api/auth/me (bukan 404)
+        $this->flushHeaders();
+        auth()->forgetGuards();
+        $this->withToken($token1)->getJson('/api/auth/me')->assertUnauthorized();
+
+        $this->flushHeaders();
+        auth()->forgetGuards();
+        $this->withToken($token2)->getJson('/api/auth/me')->assertUnauthorized();
+
+        // Uji juga format payload { old_password, new_password } pada sesi baru
+        $token3 = $user->fresh()->createToken('session-3')->plainTextToken;
+        $this->flushHeaders();
+        auth()->forgetGuards();
+        $this->withToken($token3)->postJson('/api/auth/change-password', [
+            'old_password' => 'NewSecret123!',
+            'new_password' => 'FinalSecret123!',
+        ])->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+        $this->flushHeaders();
+        auth()->forgetGuards();
+        $this->withToken($token3)->getJson('/api/auth/me')->assertUnauthorized();
+    }
+
+    /**
+     * Audit 496 Parameter SEC (b11.13 / Issue #160):
+     * CORS mengizinkan credentials dengan origin eksplisit (bukan wildcard *).
+     */
+    public function test_cors_allows_credentials_with_explicit_origin(): void
+    {
+        $this->assertTrue((bool) config('cors.supports_credentials'));
+
+        $response = $this->withHeaders([
+            'Origin' => 'http://localhost:3000',
+            'Access-Control-Request-Method' => 'POST',
+            'Access-Control-Request-Headers' => 'Content-Type, Authorization',
+        ])->options('/api/auth/login');
+
+        $response->assertStatus(204);
+        $response->assertHeader('Access-Control-Allow-Origin', 'http://localhost:3000');
+        $response->assertHeader('Access-Control-Allow-Credentials', 'true');
     }
 }

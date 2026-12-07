@@ -31,6 +31,11 @@ Route::get('/v1/uploads/download/{path}', [UploadController::class, 'download'])
 
 Route::middleware(['throttle:60,1,api', 'auth:sanctum'])->scopeBindings()->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
+    Route::get('/auth/me', [AuthController::class, 'me']);
+    Route::get('/user', [AuthController::class, 'me']);
+    Route::get('/auth/user', [AuthController::class, 'me']);
+    Route::get('/profile', [AuthController::class, 'me']);
+    Route::get('/auth/profile', [AuthController::class, 'me']);
     // Audit 496 Parameter 26 (Param 10.8): Logout mencabut token
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
@@ -38,7 +43,8 @@ Route::middleware(['throttle:60,1,api', 'auth:sanctum'])->scopeBindings()->group
     Route::post('/change-password', [AuthController::class, 'changePassword']);
     Route::post('/password/change', [AuthController::class, 'changePassword']);
     Route::put('/password', [AuthController::class, 'changePassword']);
-    Route::post('/auth/change-password', [AuthController::class, 'changePassword']);
+    Route::match(['post', 'put', 'patch'], '/auth/change-password', [AuthController::class, 'changePassword']);
+    Route::put('/user/password', [AuthController::class, 'changePassword']);
     Route::post('/uploads', [UploadController::class, 'store']);
     Route::get('/uploads/temporary-url', [UploadController::class, 'temporaryUrl']);
     Route::get('/uploads/signed-url', [UploadController::class, 'temporaryUrl']);
@@ -49,12 +55,17 @@ Route::middleware(['throttle:60,1,api', 'auth:sanctum'])->scopeBindings()->group
         Route::get('/uploads/temporary-url', [UploadController::class, 'temporaryUrl']);
         Route::get('/uploads/signed-url', [UploadController::class, 'temporaryUrl']);
         Route::get('/me', [AuthController::class, 'me']);
+        Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::get('/user', [AuthController::class, 'me']);
+        Route::get('/auth/user', [AuthController::class, 'me']);
+        Route::get('/profile', [AuthController::class, 'me']);
+        Route::get('/auth/profile', [AuthController::class, 'me']);
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::post('/change-password', [AuthController::class, 'changePassword']);
         Route::post('/password/change', [AuthController::class, 'changePassword']);
         Route::put('/password', [AuthController::class, 'changePassword']);
-        Route::post('/auth/change-password', [AuthController::class, 'changePassword']);
+        Route::match(['post', 'put', 'patch'], '/auth/change-password', [AuthController::class, 'changePassword']);
         Route::put('/user/password', [AuthController::class, 'changePassword']);
         Route::get('/rooms', [RoomController::class, 'index']);
         Route::post('/rooms', [RoomController::class, 'store']);

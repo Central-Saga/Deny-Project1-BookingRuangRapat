@@ -155,9 +155,10 @@ test.describe('Keyboard & Screen Reader Usability Journey (Audit 496 Parameter U
     test('2. Dialog modal dapat ditutup dengan tombol Escape', async ({ page }) => {
         await setupMockApi(page);
 
-        // Login terlebih dahulu menggunakan token di localStorage
+        // Login terlebih dahulu menggunakan cookie sesi
         await page.addInitScript(() => {
-            window.localStorage.setItem('meetspace_auth_token', 'karyawan-token');
+            document.cookie = 'meetspace_auth_token=karyawan-token; path=/; SameSite=Lax';
+            document.cookie = 'auth_token=karyawan-token; path=/; SameSite=Lax';
         });
 
         await page.goto('/dashboard');

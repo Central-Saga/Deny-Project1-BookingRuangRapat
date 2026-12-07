@@ -8,6 +8,7 @@ use App\Services\Contracts\AuthServiceInterface;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\PersonalAccessToken;
 
 /**
  * Service Layer untuk Autentikasi dan Manajemen Sesi Pengguna.
@@ -65,7 +66,8 @@ class AuthService implements AuthServiceInterface
         }
 
         DB::transaction(function () use ($user): void {
-            if ($token = $user->currentAccessToken()) {
+            $token = $user->currentAccessToken();
+            if ($token instanceof PersonalAccessToken) {
                 $token->delete();
             } else {
                 $user->tokens()->delete();

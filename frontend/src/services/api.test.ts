@@ -8,6 +8,7 @@ import {
     getCurrentUser,
     getErrorMessage,
     getRooms,
+    getToken,
     login,
     rejectBooking,
     saveToken,
@@ -92,10 +93,11 @@ describe('services/api', () => {
         clearToken();
     });
 
-    it('menangani respons 401 dengan menghapus token dan me-redirect ke halaman login (/)', async () => {
-        const { store, replaceMock } = createMockWindow();
+    it('menangani respons 401 dengan menghapus token sesi tanpa localStorage dan me-redirect ke halaman login (/)', async () => {
+        const { mockWindow, replaceMock } = createMockWindow();
         saveToken('expired-token-123');
-        expect(store.get('meetspace_auth_token')).toBe('expired-token-123');
+        expect(getToken()).toBe('expired-token-123');
+        expect(mockWindow.localStorage.setItem).not.toHaveBeenCalled();
 
         const fetchMock = vi.fn().mockResolvedValueOnce(
             jsonResponse(
@@ -113,7 +115,7 @@ describe('services/api', () => {
 
         await expect(getCurrentUser()).rejects.toThrow('Sesi login berakhir. Silakan masuk kembali.');
 
-        expect(store.has('meetspace_auth_token')).toBe(false);
+        expect(getToken()).toBeNull();
         expect(replaceMock).toHaveBeenCalledTimes(1);
         expect(replaceMock).toHaveBeenCalledWith('/');
     });

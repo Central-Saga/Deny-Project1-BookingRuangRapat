@@ -23,4 +23,36 @@ describe('Audit 496 Parameter SEC (Issue #160) - Token Storage in Frontend', () 
             expect(content, `File ${file} should not contain localStorage`).not.toContain('localStorage');
         }
     });
+
+    it('ensures no production file under frontend/src uses localStorage or sessionStorage for auth tokens', () => {
+        const srcDir = path.resolve(__dirname, '..');
+        const violations: string[] = [];
+
+        function scan(dir: string) {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const fullPath = path.join(dir, entry.name);
+                if (entry.isDirectory()) {
+                    if (entry.name === 'node_modules' || entry.name === '.next') continue;
+                    scan(fullPath);
+                } else if (/\.(tsx?|jsx?)$/.test(entry.name)) {
+                    if (entry.name.endsWith('.test.ts') || entry.name.endsWith('.test.tsx')) continue;
+                    const content = fs.readFileSync(fullPath, 'utf-8');
+                    if (content.includes('localStorage') || content.includes('sessionStorage')) {
+                        violations.push(path.relative(srcDir, fullPath));
+                    }
+                }
+            }
+        }
+
+        scan(srcDir);
+        expect(violations).toEqual([]);
+    });
+
+    it('ensures centralized API client sends credentials include for httpOnly cookies', () => {
+        const clientPath = path.resolve(__dirname, '../api/client.ts');
+        const content = fs.readFileSync(clientPath, 'utf-8');
+        expect(content).toContain("credentials: restOptions.credentials ?? 'include'");
+        expect(content).toContain("credentials: 'include'");
+        expect(content).not.toContain('localStorage');
+    });
 });
