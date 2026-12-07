@@ -18,9 +18,13 @@ class OpenApiContractAndFrontendTypesSyncAuditTest extends TestCase
 
         $content = file_get_contents($openapiPath);
         $this->assertStringContainsString('openapi: 3.1.0', $content);
+        $this->assertStringContainsString('/auth/me:', $content);
+        $this->assertStringContainsString('/auth/logout:', $content);
+        $this->assertStringContainsString('/auth/change-password:', $content);
         $this->assertStringContainsString('/v1/rooms', $content);
         $this->assertStringContainsString('/v1/bookings', $content);
         $this->assertStringContainsString('/v1/users', $content);
+        $this->assertStringContainsString('AuthResponse:', $content);
         $this->assertStringContainsString('Room:', $content);
         $this->assertStringContainsString('Booking:', $content);
         $this->assertStringContainsString('User:', $content);

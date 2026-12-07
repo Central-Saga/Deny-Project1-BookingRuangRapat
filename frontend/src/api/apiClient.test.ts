@@ -147,7 +147,12 @@ describe('Frontend Centralized API Client & Data Layer (Audit 496 - Issue #164)'
 
             return new Promise<Response>((resolve, reject) => {
                 const timer = setTimeout(() => {
-                    resolve(jsonResponse({ data: [{ id: idx, label: `result-${idx}` }], meta: { current_page: 1, last_page: 1 } }));
+                    resolve(
+                        jsonResponse({
+                            data: [{ id: idx, name: `Ruang ${idx}`, capacity: 10, is_active: true }],
+                            meta: { current_page: 1, last_page: 1 },
+                        })
+                    );
                 }, delayMs);
 
                 if (signal) {

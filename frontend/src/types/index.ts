@@ -8,6 +8,8 @@ import type { components } from './openapi';
 export type User = components['schemas']['User'];
 export type Room = components['schemas']['Room'];
 export type Booking = components['schemas']['Booking'];
+export type AuthResponse = components['schemas']['AuthResponse'];
+export type ChangePasswordInput = components['schemas']['ChangePasswordInput'];
 export type RoomInput = components['schemas']['RoomInput'];
 export type BookingInput = components['schemas']['BookingInput'];
 export type UserCreateInput = components['schemas']['UserCreateInput'];

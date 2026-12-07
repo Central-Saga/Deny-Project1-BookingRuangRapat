@@ -3,6 +3,7 @@
  * Seluruh pemanggilan network `fetch` terpusat di dalam modul ini (0 di luar api/).
  */
 
+import type { ErrorEnvelope, ErrorItem } from '@/types';
 import {
     clearApiCache,
     finalizeInFlightRequest,
@@ -53,18 +54,8 @@ export function authHeaders(): Record<string, string> {
     return token ? { Accept: 'application/json', Authorization: `Bearer ${token}` } : { Accept: 'application/json' };
 }
 
-export interface ApiErrorItem {
-    field?: string;
-    message?: string;
-}
-
-export interface ApiErrorEnvelope {
-    success?: boolean;
-    status?: boolean;
-    message?: string;
-    data?: unknown;
-    errors?: ApiErrorItem[] | Record<string, string[] | string>;
-}
+export type ApiErrorItem = ErrorItem;
+export type ApiErrorEnvelope = ErrorEnvelope;
 
 export interface ApiErrorOptions {
     message: string;

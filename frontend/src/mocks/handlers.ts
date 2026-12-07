@@ -242,13 +242,7 @@ export const handlers = [
 
     http.get('*/api/v1/bookings/availability', () => {
         return HttpResponse.json({
-            data: mockBookings.map((b) => ({
-                id: b.id,
-                room_id: b.room_id,
-                start_time: b.start_time,
-                end_time: b.end_time,
-                status: b.status,
-            })),
+            data: mockBookings,
             meta: { current_page: 1, last_page: 1, total: mockBookings.length },
         });
     }),
@@ -315,13 +309,17 @@ export const handlers = [
 
     http.patch('*/api/v1/bookings/:id/approve', ({ params }) => {
         const id = Number(params.id);
-        return HttpResponse.json({ data: { id, status: 'approved' } });
+        const existing = mockBookings.find((b) => b.id === id) || mockBookings[0];
+        return HttpResponse.json({ data: { ...existing, id, status: 'approved' } });
     }),
 
     http.patch('*/api/v1/bookings/:id/reject', async ({ params, request }) => {
         const id = Number(params.id);
+        const existing = mockBookings.find((b) => b.id === id) || mockBookings[0];
         const body = (await request.json().catch(() => ({}))) as { approval_notes?: string };
-        return HttpResponse.json({ data: { id, status: 'rejected', notes: body.approval_notes } });
+        return HttpResponse.json({
+            data: { ...existing, id, status: 'rejected', approval_notes: body.approval_notes, notes: body.approval_notes },
+        });
     }),
 
     http.patch('*/api/v1/bookings/:id/cancel', async ({ params, request }) => {
@@ -359,8 +357,9 @@ export const handlers = [
 
     http.put('*/api/v1/users/:id', async ({ params, request }) => {
         const id = Number(params.id);
+        const existing = mockUsers.find((u) => u.id === id) || mockUsers[0];
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-        return HttpResponse.json({ data: { id, ...body } });
+        return HttpResponse.json({ data: { ...existing, ...body, id } });
     }),
 
     // ------------------------------------------
