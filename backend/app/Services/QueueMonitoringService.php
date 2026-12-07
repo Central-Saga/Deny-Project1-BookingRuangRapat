@@ -2,18 +2,21 @@
 
 namespace App\Services;
 
+use App\Infrastructure\Cache\Contracts\ApplicationCacheInterface;
 use App\Services\Contracts\QueueMonitoringServiceInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Service Layer untuk Monitoring dan Manajemen Queue / Background Jobs.
  */
 class QueueMonitoringService implements QueueMonitoringServiceInterface
 {
+    public function __construct(
+        protected ApplicationCacheInterface $cache
+    ) {}
+
     /**
      * Mengambil statistik antrean (jobs, failed, pending).
      *
@@ -37,13 +40,7 @@ class QueueMonitoringService implements QueueMonitoringServiceInterface
             ];
         };
 
-        try {
-            return Cache::remember('queue_dashboard_metrics', 10, $fetcher);
-        } catch (\Throwable $e) {
-            Log::warning('QueueMonitoringService Cache fail-open fallback to DB: '.$e->getMessage());
-
-            return $fetcher();
-        }
+        return $this->cache->rememberFailOpen('queue_dashboard_metrics', 10, $fetcher, 'QueueMonitoringService');
     }
 
     /**
@@ -72,7 +69,8 @@ class QueueMonitoringService implements QueueMonitoringServiceInterface
     public function retryAllFailedJobs(): void
     {
         Artisan::call('queue:retry', ['id' => ['all']]);
-        Cache::forget('queue_stats_summary');
+        $this->cache->forget('queue_stats_summary');
+        $this->cache->forget('queue_dashboard_metrics');
     }
 
     public function retryAll(): void
@@ -86,7 +84,8 @@ class QueueMonitoringService implements QueueMonitoringServiceInterface
     public function retryFailedJob(int|string $id): bool
     {
         $exitCode = Artisan::call('queue:retry', ['id' => [(string) $id]]);
-        Cache::forget('queue_stats_summary');
+        $this->cache->forget('queue_stats_summary');
+        $this->cache->forget('queue_dashboard_metrics');
 
         return $exitCode === 0;
     }
@@ -102,7 +101,8 @@ class QueueMonitoringService implements QueueMonitoringServiceInterface
     public function deleteFailedJob(int|string $id): bool
     {
         $exitCode = Artisan::call('queue:forget', ['id' => (string) $id]);
-        Cache::forget('queue_stats_summary');
+        $this->cache->forget('queue_stats_summary');
+        $this->cache->forget('queue_dashboard_metrics');
 
         return $exitCode === 0;
     }
@@ -118,7 +118,8 @@ class QueueMonitoringService implements QueueMonitoringServiceInterface
     public function flushFailedJobs(): void
     {
         Artisan::call('queue:flush');
-        Cache::forget('queue_stats_summary');
+        $this->cache->forget('queue_stats_summary');
+        $this->cache->forget('queue_dashboard_metrics');
     }
 
     public function flush(): void

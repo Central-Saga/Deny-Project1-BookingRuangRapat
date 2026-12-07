@@ -4,19 +4,22 @@ namespace App\Services;
 
 use App\DTOs\CreateRoomDTO;
 use App\DTOs\UpdateRoomDTO;
+use App\Infrastructure\Cache\Contracts\ApplicationCacheInterface;
 use App\Models\Room;
 use App\Services\Contracts\RoomServiceInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Service Layer untuk Pengelolaan Ruang Rapat.
- * Mengenkapsulasi query database, transaksi multi-tulis, dan caching.
+ * Mengenkapsulasi query database dan transaksi multi-tulis (caching didelegasikan ke Infrastructure adapter).
  */
 class RoomService implements RoomServiceInterface
 {
+    public function __construct(
+        protected ApplicationCacheInterface $cache
+    ) {}
+
     /**
      * Mengambil daftar ruangan dengan pagination dan filter aktif.
      */
@@ -36,14 +39,7 @@ class RoomService implements RoomServiceInterface
             return $query->latest()->orderByDesc('id')->paginate($perPage);
         };
 
-        // Fail-open: jika Redis/Cache store tidak tersedia, eksekusi query langsung ke database
-        try {
-            return Cache::remember($cacheKey, 60, $fetcher);
-        } catch (\Throwable $e) {
-            Log::warning('RoomService Cache fail-open fallback to DB: '.$e->getMessage());
-
-            return $fetcher();
-        }
+        return $this->cache->rememberFailOpen($cacheKey, 60, $fetcher, 'RoomService');
     }
 
     /**
@@ -63,8 +59,8 @@ class RoomService implements RoomServiceInterface
             return $created;
         });
 
-        Cache::forget('booking_availability');
-        $this->clearRoomListCache();
+        $this->cache->forgetBookingAvailability();
+        $this->cache->forgetRoomLists();
 
         return $room;
     }
@@ -88,8 +84,8 @@ class RoomService implements RoomServiceInterface
             $room->update($payload);
         });
 
-        Cache::forget('booking_availability');
-        $this->clearRoomListCache();
+        $this->cache->forgetBookingAvailability();
+        $this->cache->forgetRoomLists();
 
         return $room->refresh();
     }
@@ -108,18 +104,7 @@ class RoomService implements RoomServiceInterface
                 ->log('Ruangan dinonaktifkan / dihapus');
         });
 
-        Cache::forget('booking_availability');
-        $this->clearRoomListCache();
-    }
-
-    /**
-     * Membersihkan cache daftar ruangan.
-     */
-    private function clearRoomListCache(): void
-    {
-        for ($p = 1; $p <= 10; $p++) {
-            Cache::forget("rooms_list_admin_p{$p}_l25");
-            Cache::forget("rooms_list_public_p{$p}_l25");
-        }
+        $this->cache->forgetBookingAvailability();
+        $this->cache->forgetRoomLists();
     }
 }
