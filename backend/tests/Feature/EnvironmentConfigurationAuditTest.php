@@ -76,7 +76,7 @@ class EnvironmentConfigurationAuditTest extends TestCase
 
         $content = file_get_contents($frontendExamplePath);
 
-        $requiredVars = ['CI', 'NEXT_PUBLIC_API_URL', 'NODE_ENV'];
+        $requiredVars = ['CI', 'NEXT_PUBLIC_API_URL', 'INTERNAL_API_URL', 'E2E_MOCK_AUTH', 'NODE_ENV'];
         foreach ($requiredVars as $var) {
             $this->assertMatchesRegularExpression(
                 "/^#?\\s*{$var}=/m",
