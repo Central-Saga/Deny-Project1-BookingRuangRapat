@@ -185,4 +185,83 @@ class FormRequestValidationAuditTest extends TestCase
         $changeErrors = collect($changePassResponse->json('errors'))->pluck('field')->all();
         $this->assertContains('password', $changeErrors);
     }
+
+    /**
+     * Parameter SEC 6: Seluruh kolom wajib tabel aplikasi (rooms, users, bookings) memiliki rule
+     * di FormRequest terkait, dan seluruh method mutasi controller menggunakan subclass FormRequest.
+     */
+    public function test_all_application_required_columns_have_form_request_rules_and_mutation_endpoints_use_form_requests(): void
+    {
+        $roomRules = array_keys((new \App\Http\Requests\StoreRoomRequest)->rules());
+        foreach (['name', 'capacity', 'location'] as $col) {
+            $this->assertContains($col, $roomRules, "Kolom wajib rooms.{$col} harus memiliki rule di StoreRoomRequest.");
+        }
+
+        $userRules = array_keys((new \App\Http\Requests\StoreUserRequest)->rules());
+        foreach (['name', 'email', 'password', 'role', 'status'] as $col) {
+            $this->assertContains($col, $userRules, "Kolom wajib users.{$col} harus memiliki rule di StoreUserRequest.");
+        }
+
+        $bookingRules = array_keys((new \App\Http\Requests\StoreBookingRequest)->rules());
+        foreach (['user_id', 'room_id', 'title', 'participant_count', 'start_time', 'end_time'] as $col) {
+            $this->assertContains($col, $bookingRules, "Kolom wajib bookings.{$col} harus memiliki rule di StoreBookingRequest.");
+        }
+
+        $mutationHandlers = [
+            [\App\Http\Controllers\AuthController::class, 'login'],
+            [\App\Http\Controllers\AuthController::class, 'changePassword'],
+            [\App\Http\Controllers\Api\AdminUserController::class, 'store'],
+            [\App\Http\Controllers\Api\AdminUserController::class, 'update'],
+            [\App\Http\Controllers\Api\RoomController::class, 'store'],
+            [\App\Http\Controllers\Api\RoomController::class, 'update'],
+            [\App\Http\Controllers\Api\BookingController::class, 'store'],
+            [\App\Http\Controllers\Api\BookingController::class, 'update'],
+            [\App\Http\Controllers\Api\BookingController::class, 'reject'],
+            [\App\Http\Controllers\Api\BookingController::class, 'cancel'],
+            [\App\Http\Controllers\Api\UploadController::class, 'store'],
+            [\App\Http\Controllers\Api\UploadController::class, 'temporaryUrl'],
+        ];
+
+        foreach ($mutationHandlers as [$class, $method]) {
+            $reflection = new \ReflectionMethod($class, $method);
+            $params = $reflection->getParameters();
+            $this->assertNotEmpty($params, "{$class}::{$method} harus memiliki parameter FormRequest.");
+
+            $type = $params[0]->getType();
+            $this->assertInstanceOf(\ReflectionNamedType::class, $type);
+            $this->assertTrue(
+                is_subclass_of($type->getName(), \Illuminate\Foundation\Http\FormRequest::class),
+                "{$class}::{$method} harus menggunakan FormRequest, ditemukan: {$type->getName()}"
+            );
+        }
+    }
+
+    /**
+     * Parameter SEC 7: Uji POST payload kosong ke seluruh resource CRUD (rooms, bookings, users)
+     * mengembalikan 422 uniform dengan 0 stack/SQL leak.
+     */
+    public function test_empty_post_requests_across_all_crud_resources_return_422_without_stack_or_sql_leak(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'active']);
+
+        $cases = [
+            '/api/v1/rooms' => ['name', 'capacity', 'location'],
+            '/api/v1/bookings' => ['room_id', 'title', 'participant_count', 'start_time', 'end_time'],
+            '/api/v1/users' => ['name', 'email', 'password', 'role', 'status'],
+        ];
+
+        foreach ($cases as $endpoint => $expectedFields) {
+            $response = $this->actingAs($admin)->postJson($endpoint, []);
+            $response->assertStatus(422)
+                ->assertJsonPath('status', false)
+                ->assertJsonStructure(['status', 'message', 'errors', 'success', 'data'])
+                ->assertJsonValidationErrors($expectedFields);
+
+            $rawBody = (string) $response->getContent();
+            $this->assertStringNotContainsString('SQLSTATE', $rawBody);
+            $this->assertStringNotContainsString('syntax error', $rawBody);
+            $this->assertStringNotContainsString('vendor/laravel', $rawBody);
+            $this->assertStringNotContainsString('#0 ', $rawBody);
+        }
+    }
 }
