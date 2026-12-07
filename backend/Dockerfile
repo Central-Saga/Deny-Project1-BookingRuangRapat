@@ -51,6 +51,7 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY docker/release.sh /usr/local/bin/release.sh
 
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/release.sh \
+    && echo "expose_php = Off" > /usr/local/etc/php/conf.d/security.ini \
     && mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/app/public bootstrap/cache \
     && chown -R www-data:www-data /var/www storage bootstrap/cache \
     && chmod -R 775 storage bootstrap/cache

@@ -5,6 +5,11 @@ use Illuminate\Http\Request;
 
 define('LARAVEL_START', microtime(true));
 
+// Audit 496 Parameter SEC (Issue #176): Pastikan PHP tidak mengekspos X-Powered-By
+if (function_exists('header_remove')) {
+    header_remove('X-Powered-By');
+}
+
 // Determine if the application is in maintenance mode...
 if (file_exists($maintenance = __DIR__.'/../storage/framework/maintenance.php')) {
     require $maintenance;
