@@ -18,16 +18,6 @@ export const TOKEN_KEY = 'meetspace_auth_token';
 let inMemoryToken: string | null = null;
 
 export function getToken(): string | null {
-    if (typeof window !== 'undefined') {
-        try {
-            const localToken = window.localStorage.getItem(TOKEN_KEY);
-            if (localToken) {
-                return localToken;
-            }
-        } catch {
-            // ignore
-        }
-    }
     if (typeof document !== 'undefined') {
         const match = document.cookie.match(new RegExp('(?:^|;\\s*)(?:' + TOKEN_KEY + '|auth_token|token)=([^;]*)'));
         if (match && match[1]) {
@@ -43,13 +33,6 @@ export function hasToken(): boolean {
 
 export function saveToken(token: string): void {
     inMemoryToken = token;
-    if (typeof window !== 'undefined') {
-        try {
-            window.localStorage.setItem(TOKEN_KEY, token);
-        } catch {
-            // ignore
-        }
-    }
     if (typeof document !== 'undefined') {
         document.cookie = `${TOKEN_KEY}=${encodeURIComponent(token)}; path=/; SameSite=Lax`;
         document.cookie = `auth_token=${encodeURIComponent(token)}; path=/; SameSite=Lax`;
@@ -58,13 +41,6 @@ export function saveToken(token: string): void {
 
 export function clearToken(): void {
     inMemoryToken = null;
-    if (typeof window !== 'undefined') {
-        try {
-            window.localStorage.removeItem(TOKEN_KEY);
-        } catch {
-            // ignore
-        }
-    }
     if (typeof document !== 'undefined') {
         document.cookie = `${TOKEN_KEY}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax`;
         document.cookie = `auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax`;
@@ -308,6 +284,7 @@ export async function apiClient<T = unknown>(endpoint: string, options: RequestO
     try {
         response = await fetch(url, {
             ...restOptions,
+            credentials: restOptions.credentials ?? 'include',
             headers: requestHeaders,
             signal,
         });
@@ -469,6 +446,7 @@ export async function uploadFile(
 
     const response = await fetch(`${API_URL}/v1/uploads`, {
         method: 'POST',
+        credentials: 'include',
         headers,
         body: formData,
     });

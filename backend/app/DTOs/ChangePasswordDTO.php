@@ -15,9 +15,9 @@ class ChangePasswordDTO
     public static function fromRequest(Request $request): self
     {
         return new self(
-            currentPassword: (string) ($request->input('current_password') ?? $request->input('old_password') ?? ''),
-            newPassword: (string) ($request->input('password') ?? $request->input('new_password') ?? ''),
-            passwordConfirmation: $request->input('password_confirmation') ?? $request->input('new_password_confirmation'),
+            currentPassword: (string) ($request->input('current_password') ?? $request->input('old_password') ?? $request->input('currentPassword') ?? $request->input('oldPassword') ?? ''),
+            newPassword: (string) ($request->input('password') ?? $request->input('new_password') ?? $request->input('newPassword') ?? ''),
+            passwordConfirmation: $request->input('password_confirmation') ?? $request->input('new_password_confirmation') ?? $request->input('confirm_password') ?? $request->input('confirmPassword'),
         );
     }
 

@@ -390,7 +390,7 @@ test.describe('Alur Inti Booking Ruang Rapat (E2E)', () => {
         await expect(page.locator('#riwayat-booking span', { hasText: 'Disetujui' })).toBeVisible();
     });
 
-    test('4. Respons 401 saat sesi berakhir menghapus token dari localStorage dan mengarahkan ke form login', async ({ page }) => {
+    test('4. Respons 401 saat sesi berakhir menghapus token sesi dan mengarahkan ke form login', async ({ page }) => {
         await setupMockApi(page);
 
         await page.goto('/');
@@ -401,7 +401,8 @@ test.describe('Alur Inti Booking Ruang Rapat (E2E)', () => {
 
         // Simulasikan token kedaluwarsa saat pengguna hendak mengajukan booking
         await page.evaluate(() => {
-            window.localStorage.setItem('meetspace_auth_token', 'expired-invalid-token');
+            document.cookie = 'meetspace_auth_token=expired-invalid-token; path=/; SameSite=Lax';
+            document.cookie = 'auth_token=expired-invalid-token; path=/; SameSite=Lax';
         });
 
         await page.getByRole('button', { name: 'Booking Cepat' }).click();
@@ -417,7 +418,9 @@ test.describe('Alur Inti Booking Ruang Rapat (E2E)', () => {
         await expect(page).toHaveURL(/\/$/);
         await expect(page.getByRole('heading', { name: 'Selamat datang kembali' })).toBeVisible();
 
-        const tokenAfter401 = await page.evaluate(() => window.localStorage.getItem('meetspace_auth_token'));
-        expect(tokenAfter401).toBeNull();
+        const localTokenAfter401 = await page.evaluate(() => window.localStorage.getItem('meetspace_auth_token'));
+        const cookieAfter401 = await page.evaluate(() => document.cookie);
+        expect(localTokenAfter401).toBeNull();
+        expect(cookieAfter401).not.toContain('expired-invalid-token');
     });
 });

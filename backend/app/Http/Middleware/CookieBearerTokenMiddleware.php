@@ -25,7 +25,8 @@ class CookieBearerTokenMiddleware
                 }
             }
 
-            if ($token) {
+            if ($token !== null && trim((string) $token) !== '') {
+                $token = (string) $token;
                 try {
                     $token = app('encrypter')->decrypt($token, false);
                 } catch (\Throwable) {

@@ -19,15 +19,40 @@ class ChangePasswordRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $merge = [];
-        if ($this->has('old_password') && ! $this->has('current_password')) {
-            $merge['current_password'] = $this->input('old_password');
+
+        $currentPassword = $this->input('current_password')
+            ?? $this->input('old_password')
+            ?? $this->input('currentPassword')
+            ?? $this->input('oldPassword')
+            ?? $this->input('password_lama');
+
+        $newPassword = $this->input('new_password')
+            ?? $this->input('newPassword')
+            ?? $this->input('password_baru');
+
+        // Jika klien mengirim { password: <lama>, new_password: <baru> }
+        if ($currentPassword === null && $newPassword !== null && $this->filled('password')) {
+            $currentPassword = $this->input('password');
         }
-        if ($this->has('new_password') && ! $this->has('password')) {
-            $merge['password'] = $this->input('new_password');
+
+        if ($currentPassword !== null) {
+            $merge['current_password'] = $currentPassword;
         }
-        if ($this->has('new_password_confirmation') && ! $this->has('password_confirmation')) {
-            $merge['password_confirmation'] = $this->input('new_password_confirmation');
+
+        if ($newPassword !== null) {
+            $merge['password'] = $newPassword;
         }
+
+        $confirmation = $this->input('password_confirmation')
+            ?? $this->input('new_password_confirmation')
+            ?? $this->input('confirm_password')
+            ?? $this->input('confirmPassword')
+            ?? $this->input('newPasswordConfirmation');
+
+        if ($confirmation !== null) {
+            $merge['password_confirmation'] = $confirmation;
+        }
+
         if (! empty($merge)) {
             $this->merge($merge);
         }
