@@ -161,4 +161,73 @@ class RouteAndMiddlewareSecurityAuditTest extends TestCase
         $this->assertTrue($hasThrottle, 'Route api/v1/bookings harus memiliki throttle middleware.');
         $this->assertTrue($hasAuth, 'Route api/v1/bookings harus memiliki auth middleware.');
     }
+
+    /**
+     * Uji 5: Multi-hop X-Forwarded-For mencegah IP spoofing (mengambil IP klien terakhir yang
+     * dicatat reverse proxy terpercaya), dan rate limiter (throttle) memisahkan kuota per IP klien.
+     */
+    public function test_trust_proxies_prevents_spoofing_and_isolates_throttle_per_client_ip(): void
+    {
+        // Klien mencoba spoof 1.2.3.4, namun reverse proxy menambahkan IP klien asli 203.0.113.55 di akhir
+        $multiHop = $this->withServerVariables([
+            'REMOTE_ADDR' => '10.0.0.1',
+            'HTTP_X_FORWARDED_FOR' => '1.2.3.4, 203.0.113.55',
+        ])->getJson('/api/v1/ip');
+
+        $multiHop->assertStatus(200)
+            ->assertJsonPath('ip', '203.0.113.55')
+            ->assertJsonPath('client_ip', '203.0.113.55');
+
+        // 5 percobaan login gagal dari IP klien A di balik proxy 10.0.0.1
+        for ($i = 0; $i < 5; $i++) {
+            $this->withServerVariables([
+                'REMOTE_ADDR' => '10.0.0.1',
+                'HTTP_X_FORWARDED_FOR' => '198.51.100.11',
+            ])->postJson('/api/v1/login', [
+                'email' => 'nobody@example.com',
+                'password' => 'wrong-password',
+            ])->assertStatus(401);
+        }
+
+        // Percobaan ke-6 dari IP klien A harus terkena 429 Too Many Requests
+        $this->withServerVariables([
+            'REMOTE_ADDR' => '10.0.0.1',
+            'HTTP_X_FORWARDED_FOR' => '198.51.100.11',
+        ])->postJson('/api/v1/login', [
+            'email' => 'nobody@example.com',
+            'password' => 'wrong-password',
+        ])->assertStatus(429);
+
+        // Klien B di balik proxy yang sama (REMOTE_ADDR 10.0.0.1) tetap mendapat kuota sendiri (401, bukan 429)
+        $this->withServerVariables([
+            'REMOTE_ADDR' => '10.0.0.1',
+            'HTTP_X_FORWARDED_FOR' => '198.51.100.22',
+        ])->postJson('/api/v1/login', [
+            'email' => 'nobody@example.com',
+            'password' => 'wrong-password',
+        ])->assertStatus(401);
+    }
+
+    /**
+     * Uji 6: Output `php artisan route:list -v` menampilkan ThrottleRequests sebelum Authenticate:sanctum.
+     */
+    public function test_route_list_verbose_shows_throttle_before_authenticate_on_protected_api_routes(): void
+    {
+        \Illuminate\Support\Facades\Artisan::call('route:list', [
+            '-v' => true,
+            '--path' => 'api/v1/bookings',
+        ]);
+
+        $output = \Illuminate\Support\Facades\Artisan::output();
+        $throttlePos = strpos($output, ThrottleRequests::class);
+        $authPos = strpos($output, Authenticate::class.':sanctum');
+
+        $this->assertNotFalse($throttlePos, 'Output route:list -v harus menampilkan ThrottleRequests.');
+        $this->assertNotFalse($authPos, 'Output route:list -v harus menampilkan Authenticate:sanctum.');
+        $this->assertLessThan(
+            $authPos,
+            $throttlePos,
+            'Pada route:list -v, ThrottleRequests harus tampil sebelum Authenticate:sanctum.'
+        );
+    }
 }
