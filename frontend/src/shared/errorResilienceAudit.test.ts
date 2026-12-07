@@ -150,9 +150,9 @@ describe('Frontend Error Resilience, Error Boundaries, and Deep Links Audit (#17
             expect(mwContent).toContain("pathname === prefix || pathname.startsWith(`${prefix}/`)");
             expect(mwContent).toContain("NextResponse.redirect(loginUrl)");
 
-            // Layout rute server juga memvalidasi token dan melakukan redirect('/'), bukan 404
-            expect(dashLayoutContent).toContain("redirect('/')");
-            expect(adminLayoutContent).toContain("redirect('/')");
+            // Layout rute server juga memvalidasi token dan melakukan redirect('/login'), bukan 404
+            expect(dashLayoutContent).toContain("redirect('/login')");
+            expect(adminLayoutContent).toContain("redirect('/login')");
         });
     });
 });

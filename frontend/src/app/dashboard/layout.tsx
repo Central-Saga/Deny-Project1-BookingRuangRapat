@@ -1,13 +1,14 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { verifyServerSession } from '@/api/serverAuth';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Audit 496 Frontend Parameter 3.6: Guard auth di server
- * Memastikan rute terproteksi /dashboard melakukan redirect server-side
- * jika diakses tanpa sesi atau token autentikasi.
+ * Audit 496 Frontend Parameter 3.6 (Issue #161): Guard auth di server.
+ * Memastikan rute terproteksi /dashboard melakukan redirect server-side ke /login
+ * jika diakses tanpa sesi valid.
  */
 export default async function DashboardLayout({
     children,
@@ -16,13 +17,17 @@ export default async function DashboardLayout({
 }) {
     const cookieStore = await cookies();
     const token =
-        cookieStore.get('meetspace_auth_token')?.value ||
-        cookieStore.get('auth_token')?.value ||
-        cookieStore.get('token')?.value ||
-        cookieStore.get('session')?.value;
+        cookieStore.get('meetspace_auth_token')?.value?.trim() ||
+        cookieStore.get('auth_token')?.value?.trim() ||
+        '';
 
     if (!token) {
-        redirect('/');
+        redirect('/login');
+    }
+
+    const user = await verifyServerSession(token);
+    if (!user) {
+        redirect('/login');
     }
 
     return <>{children}</>;
