@@ -159,7 +159,8 @@ describe('Form Server Error 422 Per-Field & Submission Status Audit (#171)', () 
             const bookingModalPath = path.join(componentsDir, 'BookingModal.tsx');
             const content = fs.readFileSync(bookingModalPath, 'utf-8');
 
-            // Form dan button status kirim
+            // Form dan button status kirim (termasuk noValidate agar 422 server tidak terblokir native HTML validation)
+            expect(content).toContain('<form onSubmit={handleSubmit} aria-busy={submitting} noValidate');
             expect(content).toContain('aria-busy={submitting}');
             expect(content).toContain('data-loading={submitting}');
             expect(content).toContain('disabled={submitting}');

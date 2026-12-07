@@ -109,6 +109,12 @@ export default function BookingModal({ isOpen, rooms, initialBooking, initialDat
 
     function updateField(field: keyof BookingFormValues, value: string) {
         setForm((current) => ({ ...current, [field]: value }));
+        setErrors((prev) => {
+            if (!prev[field]) return prev;
+            const next = { ...prev };
+            delete next[field];
+            return next;
+        });
     }
 
     return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="booking-modal-title">
@@ -119,7 +125,7 @@ export default function BookingModal({ isOpen, rooms, initialBooking, initialDat
             </div>
             {errors.form && <div role="alert" className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">{errors.form}</div>}
             <div role="status" aria-live="polite" className="sr-only">{submitting ? 'Sedang mengirim data booking ke server...' : ''}</div>
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form onSubmit={handleSubmit} aria-busy={submitting} noValidate className="space-y-5">
                 <div>
                     <label htmlFor="modal-room" className="mb-2 block text-sm font-semibold text-emerald-100">Pilih ruangan</label>
                     <select
