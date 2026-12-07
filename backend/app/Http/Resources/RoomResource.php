@@ -21,6 +21,8 @@ class RoomResource extends JsonResource
             'facilities' => $this->facilities,
             'description' => $this->description,
             'is_active' => $this->is_active,
+            'bookings_count' => $this->whenCounted('bookings'),
+            'bookings' => BookingResource::collection($this->whenLoaded('bookings')),
             'created_at' => $this->created_at,
         ];
     }
