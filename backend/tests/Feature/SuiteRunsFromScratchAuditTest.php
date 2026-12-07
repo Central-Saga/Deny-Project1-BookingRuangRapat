@@ -92,4 +92,72 @@ class SuiteRunsFromScratchAuditTest extends TestCase
         $this->assertSame($user->id, $booking->user->id);
         $this->assertSame($room->id, $booking->room->id);
     }
+
+    /**
+     * Regresi Issue #162 (rc=2 pada runner bersih / Docker env production):
+     * Memastikan phpunit.xml memaksa APP_ENV=testing, APP_KEY, DB_CONNECTION=sqlite,
+     * DB_DATABASE=:memory:, DB_URL="", dan driver in-memory dengan force="true"
+     * agar tidak pernah crash oleh env eksternal atau ketiadaan file .env lokal.
+     */
+    public function test_phpunit_xml_forces_self_contained_testing_environment_variables(): void
+    {
+        $phpunitPath = base_path('phpunit.xml');
+        $this->assertFileExists($phpunitPath);
+
+        $xml = simplexml_load_file($phpunitPath);
+        $this->assertNotFalse($xml, 'phpunit.xml harus valid secara sintaks XML.');
+
+        $envNodes = $xml->xpath('//php/env');
+        $serverNodes = $xml->xpath('//php/server');
+        $this->assertIsArray($envNodes);
+        $this->assertIsArray($serverNodes);
+
+        $forcedEnvs = [];
+        foreach ($envNodes as $node) {
+            $name = (string) $node['name'];
+            $forcedEnvs[$name] = [
+                'value' => (string) $node['value'],
+                'force' => (string) $node['force'],
+            ];
+        }
+
+        $forcedServers = [];
+        foreach ($serverNodes as $node) {
+            $name = (string) $node['name'];
+            $forcedServers[$name] = [
+                'value' => (string) $node['value'],
+                'force' => (string) $node['force'],
+            ];
+        }
+
+        $requiredForced = [
+            'APP_ENV' => 'testing',
+            'DB_CONNECTION' => 'sqlite',
+            'DB_DATABASE' => ':memory:',
+            'DB_URL' => '',
+            'CACHE_STORE' => 'array',
+            'SESSION_DRIVER' => 'array',
+            'QUEUE_CONNECTION' => 'sync',
+            'MAIL_MAILER' => 'array',
+        ];
+
+        foreach ($requiredForced as $key => $expectedValue) {
+            $this->assertArrayHasKey($key, $forcedEnvs, "phpunit.xml wajib mendefinisikan <env name=\"{$key}\">.");
+            $this->assertSame($expectedValue, $forcedEnvs[$key]['value'], "Nilai <env name=\"{$key}\"> harus {$expectedValue}.");
+            $this->assertSame('true', $forcedEnvs[$key]['force'], "<env name=\"{$key}\"> wajib memakai force=\"true\".");
+
+            $this->assertArrayHasKey($key, $forcedServers, "phpunit.xml wajib mendefinisikan <server name=\"{$key}\"> agar meng-override \$_SERVER host/Docker.");
+            $this->assertSame($expectedValue, $forcedServers[$key]['value'], "Nilai <server name=\"{$key}\"> harus {$expectedValue}.");
+            $this->assertSame('true', $forcedServers[$key]['force'], "<server name=\"{$key}\"> wajib memakai force=\"true\".");
+        }
+
+        $this->assertArrayHasKey('APP_KEY', $forcedEnvs, 'phpunit.xml wajib mendefinisikan <env name="APP_KEY">.');
+        $this->assertNotEmpty($forcedEnvs['APP_KEY']['value']);
+        $this->assertSame('true', $forcedEnvs['APP_KEY']['force']);
+        $this->assertArrayHasKey('APP_KEY', $forcedServers, 'phpunit.xml wajib mendefinisikan <server name="APP_KEY">.');
+        $this->assertSame('true', $forcedServers['APP_KEY']['force']);
+
+        $this->assertSame('testing', config('app.env'));
+        $this->assertNotEmpty(config('app.key'));
+    }
 }
