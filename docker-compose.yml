@@ -32,6 +32,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      release:
+        condition: service_completed_successfully
 
   worker:
     env_file:
@@ -64,14 +66,19 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      release:
+        condition: service_completed_successfully
       backend:
         condition: service_started
 
   release:
+    env_file:
+      - ./backend/.env
     build:
       context: ./backend
       dockerfile: Dockerfile
     container_name: meetspace_release
+    restart: "no"
     command: ["/usr/local/bin/release.sh"]
     environment:
       - DB_CONNECTION=pgsql
@@ -83,8 +90,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    profiles:
-      - release
 
   frontend:
     build:

@@ -38,11 +38,24 @@ class ContainerAndReleaseDeploymentAuditTest extends TestCase
         $this->assertGreaterThanOrEqual(2, $fromCount, 'Dockerfile harus menggunakan multi-stage build (minimal 2 stage).');
         $this->assertMatchesRegularExpression('/FROM\s+\S+\s+AS\s+\w+/i', $content, 'Dockerfile harus menamai build stage (misal AS vendor/builder).');
 
-        // 2. Non-root user
+        // 2. Non-root user (bukan root)
         $this->assertMatchesRegularExpression('/^USER\s+www-data/m', $content, 'Dockerfile harus beralih ke user non-root (USER www-data).');
+        $this->assertDoesNotMatchRegularExpression('/^USER\s+root\b/m', $content, 'Dockerfile tidak boleh berakhir sebagai USER root.');
 
-        // 3. Entrypoint terpasang
+        // 3. Ekstensi Redis (phpredis) dan HEALTHCHECK terpasang
+        $this->assertStringContainsString('pecl install redis', $content, 'backend/Dockerfile harus memasang ekstensi phpredis.');
+        $this->assertStringContainsString('docker-php-ext-enable redis', $content, 'backend/Dockerfile harus mengaktifkan ekstensi redis.');
+        $this->assertMatchesRegularExpression('/^HEALTHCHECK\s+/m', $content, 'backend/Dockerfile harus menyertakan HEALTHCHECK.');
+
+        // 4. Entrypoint terpasang
         $this->assertMatchesRegularExpression('/ENTRYPOINT\s+\[/i', $content, 'Dockerfile harus mendefinisikan ENTRYPOINT.');
+
+        // 5. .dockerignore mengecualikan berkas sensitif dan dev
+        $dockerignore = file_get_contents(base_path('.dockerignore'));
+        $this->assertIsString($dockerignore);
+        foreach (['.env', '.git', 'vendor', 'node_modules', 'tests'] as $ignored) {
+            $this->assertStringContainsString($ignored, $dockerignore, "backend/.dockerignore harus mengecualikan {$ignored}.");
+        }
     }
 
     /**
@@ -110,10 +123,14 @@ class ContainerAndReleaseDeploymentAuditTest extends TestCase
         $monorepoRelease = base_path('../scripts/release.sh');
         $this->assertFileExists($monorepoRelease, 'Skrip release monorepo scripts/release.sh harus ada.');
 
-        // docker-compose.yml memuat service release
+        // docker-compose.yml memuat one-shot release job dengan restart: "no" dan service_completed_successfully
         $composePath = base_path('../docker-compose.yml');
         $composeContent = file_get_contents($composePath);
         $this->assertStringContainsString('release:', $composeContent, 'docker-compose.yml harus memuat service release.');
+        $this->assertStringContainsString('restart: "no"', $composeContent, 'Service release harus bersifat one-shot (restart: "no").');
+        $this->assertStringContainsString('service_completed_successfully', $composeContent, 'Service backend harus menunggu release job selesai (service_completed_successfully).');
+        $this->assertStringContainsString('INTERNAL_API_URL', $composeContent, 'docker-compose.yml harus mempertahankan INTERNAL_API_URL untuk frontend (Issue #161).');
+        $this->assertStringContainsString('--maxmemory', $composeContent, 'docker-compose.yml harus mempertahankan batas memori Redis (Issue #181).');
     }
 
     /**
@@ -154,5 +171,14 @@ class ContainerAndReleaseDeploymentAuditTest extends TestCase
         $uploadedPath = $response->json('data.path');
         Storage::disk('public')->assertExists($uploadedPath);
         $this->assertStringContainsString('storage/', $response->json('data.url'));
+
+        // Uji penolakan file tidak valid (ekstensi/MIME PHP berbahaya harus ditolak 422)
+        $invalidFile = UploadedFile::fake()->create('exploit.php', 10, 'application/x-httpd-php');
+        $invalidResponse = $this->postJson('/api/v1/uploads', [
+            'file' => $invalidFile,
+            'is_private' => false,
+        ]);
+        $invalidResponse->assertStatus(422)
+            ->assertJsonPath('status', false);
     }
 }
