@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, createBooking, updateBooking } from '@/api';
 import { bookingSchema, BookingFormValues } from '@/lib/validations/bookingSchema';
 import { Booking, Room } from '@/types';
@@ -35,6 +35,8 @@ export default function BookingModal({ isOpen, rooms, initialBooking, initialDat
     const [form, setForm] = useState<BookingFormValues>(emptyForm);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
+    const dialogRef = useRef<HTMLDivElement | null>(null);
+    const previousFocusRef = useRef<HTMLElement | null>(null);
 
     useEffect(() => {
         if (isOpen) {
@@ -43,16 +45,24 @@ export default function BookingModal({ isOpen, rooms, initialBooking, initialDat
         }
     }, [initialBooking, initialDate, isOpen]);
 
-    // Audit 496 Parameter USE (Issue #186): Menutup modal booking dengan tombol Escape untuk aksesibilitas keyboard
+    // Audit 496 Parameter USE (Issue #186): Focus management (masuk dialog saat buka, kembali ke pemicu saat tutup) & Escape dismissal
     useEffect(() => {
         if (!isOpen) return;
+
+        previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const firstFocusable = dialogRef.current?.querySelector<HTMLElement>('select, input, button, textarea, [tabindex]:not([tabindex="-1"])');
+        (firstFocusable ?? dialogRef.current)?.focus();
+
         function handleKeyDown(event: KeyboardEvent) {
             if (event.key === 'Escape') {
                 onClose();
             }
         }
         window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+            previousFocusRef.current?.focus();
+        };
     }, [isOpen, onClose]);
 
     if (!isOpen) return null;
@@ -118,10 +128,10 @@ export default function BookingModal({ isOpen, rooms, initialBooking, initialDat
     }
 
     return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="booking-modal-title">
-        <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-emerald-800 bg-[#0d2822] p-6 shadow-2xl sm:p-8">
+        <div ref={dialogRef} tabIndex={-1} className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-emerald-800 bg-[#0d2822] p-6 shadow-2xl focus:outline-none sm:p-8">
             <div className="mb-6 flex items-start justify-between gap-4 border-b border-emerald-800 pb-5">
                 <div><p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#f59e0b]">{initialBooking ? 'Edit booking' : 'Booking baru'}</p><h2 id="booking-modal-title" className="text-2xl font-bold text-white">{initialBooking ? 'Perbarui booking' : 'Pesan ruang rapat'}</h2></div>
-                <button type="button" onClick={onClose} aria-label="Tutup form booking" className="rounded-lg p-2 text-emerald-200/70 hover:bg-emerald-900/60 hover:text-white">&times;</button>
+                <button type="button" onClick={onClose} aria-label="Tutup form booking" className="rounded-lg p-2 text-emerald-200/70 hover:bg-emerald-900/60 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f57c00]">&times;</button>
             </div>
             {errors.form && <div role="alert" className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">{errors.form}</div>}
             <div role="status" aria-live="polite" className="sr-only">{submitting ? 'Sedang mengirim data booking ke server...' : ''}</div>
