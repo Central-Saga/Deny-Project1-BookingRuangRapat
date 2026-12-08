@@ -148,4 +148,66 @@ class CacheAndRedisConfigurationAuditTest extends TestCase
         $availability = $bookingService->getAvailability();
         $this->assertNotNull($availability);
     }
+
+    /**
+     * Uji 6: Simulasi kegagalan Redis/cache store membuktikan fail-open sesungguhnya
+     * pada rememberFailOpen(), put(), dan forget() tanpa menjatuhkan layanan.
+     */
+    public function test_application_cache_fails_open_when_cache_store_throws_exception(): void
+    {
+        \Illuminate\Support\Facades\Log::shouldReceive('warning')
+            ->times(3);
+
+        Cache::shouldReceive('remember')
+            ->once()
+            ->andThrow(new \RuntimeException('Redis connection refused'));
+
+        Cache::shouldReceive('put')
+            ->once()
+            ->andThrow(new \RuntimeException('Redis connection refused'));
+
+        Cache::shouldReceive('forget')
+            ->once()
+            ->andThrow(new \RuntimeException('Redis connection refused'));
+
+        /** @var \App\Infrastructure\Cache\Contracts\ApplicationCacheInterface $appCache */
+        $appCache = app(\App\Infrastructure\Cache\Contracts\ApplicationCacheInterface::class);
+
+        $fallbackResult = $appCache->rememberFailOpen(
+            'audit_181_fail_open_key',
+            60,
+            fn (): string => 'fresh-from-database',
+            'Audit181'
+        );
+
+        $this->assertSame('fresh-from-database', $fallbackResult);
+
+        // put() dan forget() juga tidak boleh melempar exception saat store down
+        $appCache->put('audit_181_fail_open_key', 'val', 60);
+        $appCache->forget('audit_181_fail_open_key');
+        $this->assertInstanceOf(\App\Infrastructure\Cache\LaravelApplicationCache::class, $appCache);
+    }
+
+    /**
+     * Uji 7: Memastikan seluruh operasi cache di backend/app memiliki TTL terbatas
+     * (0 pemanggilan rememberForever / forever).
+     */
+    public function test_zero_unbounded_cache_forever_in_app_code(): void
+    {
+        $appPath = base_path('app');
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($appPath));
+        $unbounded = [];
+
+        foreach ($iterator as $file) {
+            if ($file->isFile() && $file->getExtension() === 'php') {
+                $content = file_get_contents($file->getPathname());
+                if (preg_match('/Cache::(rememberForever|forever)\s*\(/', $content)) {
+                    $unbounded[] = $file->getFilename();
+                }
+            }
+        }
+
+        $this->assertIsArray($unbounded);
+        $this->assertCount(0, $unbounded, 'Seluruh cache harus memiliki TTL eksplisit, ditemukan forever di: '.implode(', ', $unbounded));
+    }
 }
