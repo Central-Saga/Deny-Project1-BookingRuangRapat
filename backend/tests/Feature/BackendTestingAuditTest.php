@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Symfony\Component\Finder\Finder;
 use Tests\TestCase;
 
@@ -16,6 +18,8 @@ use Tests\TestCase;
  */
 class BackendTestingAuditTest extends TestCase
 {
+    use RefreshDatabase;
+
     /**
      * Uji 1: AST test memverifikasi 0 assertTrue(true) dan >= 2 assertion per test.
      */
@@ -36,8 +40,8 @@ class BackendTestingAuditTest extends TestCase
             $content = file_get_contents($file->getRealPath());
             $relPath = $file->getRelativePathname();
 
-            // 1. Deteksi assertTrue(true)
-            if (preg_match('/\$this->assertTrue\s*\(\s*true\s*\)/', $content)) {
+            // 1. Deteksi assertTrue(true) / assertFalse(false) trivial (termasuk self::/static::)
+            if (preg_match('/(?:\$this->|self::|static::)(?:assertTrue\s*\(\s*true\s*\)|assertFalse\s*\(\s*false\s*\))/', $content)) {
                 $assertTrueTrueFound[] = $relPath;
             }
 
@@ -98,10 +102,19 @@ class BackendTestingAuditTest extends TestCase
             'Harus ada penggunaan assertJsonValidationErrors pada test validasi backend.'
         );
 
-        // Uji eksekusi langsung assertJsonValidationErrors pada endpoint 422
+        // Uji eksekusi langsung assertJsonValidationErrors pada endpoint 422 (login & CRUD)
         $response = $this->postJson('/api/login', []);
         $response->assertStatus(422)
             ->assertJsonValidationErrors(['email', 'password']);
+
+        $admin = User::factory()->create(['role' => 'admin', 'status' => 'active']);
+        $this->actingAs($admin)->postJson('/api/v1/rooms', [])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['name', 'capacity', 'location']);
+
+        $this->actingAs($admin)->postJson('/api/v1/bookings', [])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['room_id', 'title', 'participant_count', 'start_time', 'end_time']);
     }
 
     /**
