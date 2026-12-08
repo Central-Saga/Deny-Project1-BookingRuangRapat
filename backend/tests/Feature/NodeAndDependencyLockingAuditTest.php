@@ -140,4 +140,49 @@ class NodeAndDependencyLockingAuditTest extends TestCase
 
         $this->assertSame('ada & sama dengan CI', $status);
     }
+
+    /**
+     * Uji 5: Konsistensi Node di frontend/Dockerfile, perintah deterministik di CI (npm ci & composer install),
+     * versi PHP (composer.json, Dockerfile, CI), serta lockfile tidak diabaikan di .gitignore.
+     */
+    public function test_dockerfile_ci_deterministic_installs_php_version_and_gitignore_lockfile_consistency(): void
+    {
+        $ciContent = file_get_contents(base_path('../.github/workflows/ci.yml'));
+        $this->assertIsString($ciContent);
+
+        preg_match('/node-version:\s*["\']?(\d+)["\']?/', $ciContent, $nodeMatch);
+        $ciNodeVersion = $nodeMatch[1] ?? '20';
+
+        // 1. frontend/Dockerfile memakai Node major version yang sama dengan CI
+        $frontendDockerfile = file_get_contents(base_path('../frontend/Dockerfile'));
+        $this->assertIsString($frontendDockerfile);
+        $this->assertStringContainsString("FROM node:{$ciNodeVersion}-alpine", $frontendDockerfile);
+
+        // 2. CI memakai npm ci (bukan npm install) dan composer install (bukan composer update)
+        $this->assertMatchesRegularExpression('/\bnpm\s+ci\b/', $ciContent);
+        $this->assertDoesNotMatchRegularExpression('/\bnpm\s+install\b/', $ciContent);
+        $this->assertMatchesRegularExpression('/\bcomposer\s+install\b/', $ciContent);
+        $this->assertDoesNotMatchRegularExpression('/\bcomposer\s+update\b/', $ciContent);
+
+        // 3. Versi PHP konsisten antara CI, backend/Dockerfile, dan backend/composer.json
+        $this->assertMatchesRegularExpression('/php-version:\s*["\']?(\d+\.\d+)["\']?/', $ciContent);
+        preg_match('/php-version:\s*["\']?(\d+\.\d+)["\']?/', $ciContent, $phpMatch);
+        $ciPhpVersion = $phpMatch[1];
+
+        $backendDockerfile = file_get_contents(base_path('Dockerfile'));
+        $this->assertIsString($backendDockerfile);
+        $this->assertStringContainsString("FROM php:{$ciPhpVersion}-fpm", $backendDockerfile);
+
+        $composerJson = json_decode((string) file_get_contents(base_path('composer.json')), true);
+        $this->assertMatchesRegularExpression('/^\^8\.[23]/', (string) ($composerJson['require']['php'] ?? ''));
+
+        // 4. Lockfile tidak di-ignore di .gitignore
+        foreach ([base_path('../.gitignore'), base_path('../frontend/.gitignore'), base_path('.gitignore')] as $giPath) {
+            if (file_exists($giPath)) {
+                $giContent = (string) file_get_contents($giPath);
+                $this->assertDoesNotMatchRegularExpression('/^package-lock\.json$/m', $giContent);
+                $this->assertDoesNotMatchRegularExpression('/^composer\.lock$/m', $giContent);
+            }
+        }
+    }
 }
