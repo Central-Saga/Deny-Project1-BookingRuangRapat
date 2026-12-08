@@ -46,20 +46,19 @@ class Room extends Model
     ];
 
     /**
-     * Audit 496 Parameter 5: Explicit Casts pada Model Room
+     * Audit 496 Parameter ROB (Issue #218): Explicit casts lengkap pada Model Room.
+     *
+     * @return array<string, string>
      */
-    protected $casts = [
-        'is_active' => 'boolean',
-        'capacity' => 'integer',
-        'facilities' => 'array',
-    ];
-
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
             'capacity' => 'integer',
             'facilities' => 'array',
+            'created_at' => 'datetime',
+            'updated_at' => 'datetime',
+            'deleted_at' => 'datetime',
         ];
     }
 

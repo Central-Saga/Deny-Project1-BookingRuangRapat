@@ -62,25 +62,23 @@ class Booking extends Model
     ];
 
     /**
-     * Audit 496 Parameter 5: Explicit Casts pada Model Booking
-     * start_time => 'datetime', end_time => 'datetime', created_at => 'datetime'
+     * Audit 496 Parameter ROB (Issue #218): Explicit casts lengkap pada Model Booking.
+     *
+     * @return array<string, string>
      */
-    protected $casts = [
-        'start_time' => 'datetime',
-        'end_time' => 'datetime',
-        'created_at' => 'datetime',
-        'decided_at' => 'datetime',
-        'participant_count' => 'integer',
-    ];
-
     protected function casts(): array
     {
         return [
+            'user_id' => 'integer',
+            'room_id' => 'integer',
+            'approved_by' => 'integer',
+            'participant_count' => 'integer',
             'start_time' => 'datetime',
             'end_time' => 'datetime',
-            'created_at' => 'datetime',
             'decided_at' => 'datetime',
-            'participant_count' => 'integer',
+            'created_at' => 'datetime',
+            'updated_at' => 'datetime',
+            'deleted_at' => 'datetime',
         ];
     }
 
