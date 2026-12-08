@@ -2,7 +2,7 @@
 
 namespace App\DTOs;
 
-use Illuminate\Http\Request;
+use App\Http\Requests\StoreBookingRequest;
 
 class CreateBookingDTO
 {
@@ -15,9 +15,9 @@ class CreateBookingDTO
         public readonly ?string $notes = null,
     ) {}
 
-    public static function fromRequest(Request $request): self
+    public static function fromRequest(StoreBookingRequest $request): self
     {
-        $data = $request->all();
+        $data = $request->validated();
 
         return self::fromArray($data);
     }

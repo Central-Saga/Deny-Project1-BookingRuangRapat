@@ -2,7 +2,7 @@
 
 namespace App\DTOs;
 
-use Illuminate\Http\Request;
+use App\Http\Requests\ChangePasswordRequest;
 
 class ChangePasswordDTO
 {
@@ -12,13 +12,11 @@ class ChangePasswordDTO
         public readonly ?string $passwordConfirmation = null,
     ) {}
 
-    public static function fromRequest(Request $request): self
+    public static function fromRequest(ChangePasswordRequest $request): self
     {
-        return new self(
-            currentPassword: (string) ($request->input('current_password') ?? $request->input('old_password') ?? $request->input('currentPassword') ?? $request->input('oldPassword') ?? ''),
-            newPassword: (string) ($request->input('password') ?? $request->input('new_password') ?? $request->input('newPassword') ?? ''),
-            passwordConfirmation: $request->input('password_confirmation') ?? $request->input('new_password_confirmation') ?? $request->input('confirm_password') ?? $request->input('confirmPassword'),
-        );
+        $data = $request->validated();
+
+        return self::fromArray($data);
     }
 
     public static function fromArray(array $data): self
