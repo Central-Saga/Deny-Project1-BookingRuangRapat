@@ -152,7 +152,7 @@ test.describe('Keyboard & Screen Reader Usability Journey (Audit 496 Parameter U
         await expect(page.getByText('Budi Karyawan')).toBeVisible();
     });
 
-    test('2. Dialog modal dapat ditutup dengan tombol Escape', async ({ page }) => {
+    test('2. Dialog modal dapat dibuka dengan keyboard, ditutup dengan Escape, dan fokus kembali ke tombol pemicu', async ({ page }) => {
         await setupMockApi(page);
 
         // Login terlebih dahulu menggunakan cookie sesi
@@ -164,19 +164,29 @@ test.describe('Keyboard & Screen Reader Usability Journey (Audit 496 Parameter U
         await page.goto('/dashboard');
         await expect(page.locator('#main-content')).toBeVisible();
 
-        // Buka modal booking dengan tombol Booking Cepat
+        // Buka modal booking murni dengan keyboard (focus + Enter, tanpa .click())
         const quickBookingButton = page.getByRole('button', { name: 'Booking Cepat' });
-        await quickBookingButton.click();
+        await quickBookingButton.focus();
+        await expect(quickBookingButton).toBeFocused();
+        await page.keyboard.press('Enter');
 
-        // Verifikasi dialog modal terbuka
+        // Verifikasi dialog modal terbuka dengan atribut ARIA lengkap dan fokus berpindah ke dalam modal
         const modalDialog = page.locator('[role="dialog"]');
         await expect(modalDialog).toBeVisible();
+        await expect(modalDialog).toHaveAttribute('aria-modal', 'true');
+        await expect(modalDialog).toHaveAttribute('aria-labelledby', 'booking-modal-title');
+        const focusInsideModal = await page.evaluate(() => {
+            const dialog = document.querySelector('[role="dialog"]');
+            return Boolean(dialog && document.activeElement && dialog.contains(document.activeElement));
+        });
+        expect(focusInsideModal).toBe(true);
 
         // Tekan tombol Escape pada keyboard
         await page.keyboard.press('Escape');
 
-        // Verifikasi dialog modal tertutup
+        // Verifikasi dialog modal tertutup dan fokus kembali ke tombol pemicu
         await expect(modalDialog).toBeHidden();
+        await expect(quickBookingButton).toBeFocused();
     });
 
     test('3. Skip-to-content link dapat diakses via keyboard dan memfokuskan konten utama', async ({ page }) => {
@@ -194,5 +204,49 @@ test.describe('Keyboard & Screen Reader Usability Journey (Audit 496 Parameter U
         // Tekan Enter pada skip link dan pastikan fokus berpindah ke target #main-content
         await page.keyboard.press('Enter');
         await expect(page.locator('#main-content')).toBeFocused();
+    });
+
+    test('4. Login keyboard-only via Tab ke tombol submit + Space berhasil dan error login 401 tampil di role="alert"', async ({ page }) => {
+        await setupMockApi(page);
+
+        await page.goto('/login');
+        await expect(page.getByRole('heading', { name: 'Selamat datang kembali' })).toBeVisible();
+
+        // Verifikasi semantik HTML & screen reader dasar pada /login
+        await expect(page.locator('html')).toHaveAttribute('lang', 'id');
+        await expect(page.getByLabel('Email')).toBeVisible();
+        await expect(page.getByLabel('Password')).toBeVisible();
+
+        // Uji kredensial salah via keyboard -> pesan error muncul pada role="alert"
+        const emailInput = page.getByLabel('Email');
+        await emailInput.focus();
+        await page.keyboard.type('budi@perusahaan.com');
+        await page.keyboard.press('Tab');
+        await page.keyboard.type('SalahPassword!');
+        await page.keyboard.press('Enter');
+
+        const alertBanner = page.locator('[role="alert"]').filter({ hasText: 'Email atau password salah.' });
+        await expect(alertBanner).toBeVisible();
+
+        // Perbaiki password lalu Tab ke tombol submit dan tekan Space (murni keyboard, tanpa .click())
+        const passwordInput = page.getByLabel('Password');
+        await passwordInput.focus();
+        await page.keyboard.press('Control+A');
+        await page.keyboard.type('Karyawan123!');
+
+        const submitButton = page.getByRole('button', { name: /^Masuk$/ });
+        for (let i = 0; i < 6; i++) {
+            if (await submitButton.evaluate((el) => document.activeElement === el)) {
+                break;
+            }
+            await page.keyboard.press('Tab');
+        }
+        await expect(submitButton).toBeFocused();
+        await page.keyboard.press('Space');
+
+        // Harus berpindah ke /dashboard dan landmark main + navigasi terlihat
+        await expect(page).toHaveURL(/\/dashboard$/);
+        await expect(page.locator('main#main-content')).toBeVisible();
+        await expect(page.locator('header, nav').first()).toBeVisible();
     });
 });
