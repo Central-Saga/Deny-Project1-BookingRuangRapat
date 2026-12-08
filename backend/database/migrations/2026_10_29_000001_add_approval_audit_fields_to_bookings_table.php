@@ -30,6 +30,7 @@ return new class extends Migration
     {
         Schema::table('bookings', function (Blueprint $table): void {
             if (Schema::hasColumn('bookings', 'approved_by')) {
+                $table->dropIndex(['approved_by']);
                 $table->dropConstrainedForeignId('approved_by');
             }
 

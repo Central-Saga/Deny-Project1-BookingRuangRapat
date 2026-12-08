@@ -26,13 +26,15 @@ return new class extends Migration
 
     public function down(): void
     {
-        if (Schema::hasTable('rooms') && Schema::hasColumn('rooms', 'deleted_at')) {
+        // Kolom deleted_at dimiliki oleh create_rooms_table dan create_bookings_table
+        // beserta composite unique index (*_deleted_at_unique), sehingga dihapus bersama tabel pada rollback.
+        if (Schema::hasTable('rooms') && Schema::hasColumn('rooms', 'deleted_at') && ! Schema::hasIndex('rooms', 'rooms_name_deleted_at_unique')) {
             Schema::table('rooms', function (Blueprint $table) {
                 $table->dropSoftDeletes();
             });
         }
 
-        if (Schema::hasTable('bookings') && Schema::hasColumn('bookings', 'deleted_at')) {
+        if (Schema::hasTable('bookings') && Schema::hasColumn('bookings', 'deleted_at') && ! Schema::hasIndex('bookings', 'bookings_room_time_deleted_at_unique')) {
             Schema::table('bookings', function (Blueprint $table) {
                 $table->dropSoftDeletes();
             });
