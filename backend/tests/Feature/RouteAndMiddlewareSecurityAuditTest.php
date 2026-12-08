@@ -9,6 +9,7 @@ use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\Artisan;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -213,12 +214,12 @@ class RouteAndMiddlewareSecurityAuditTest extends TestCase
      */
     public function test_route_list_verbose_shows_throttle_before_authenticate_on_protected_api_routes(): void
     {
-        \Illuminate\Support\Facades\Artisan::call('route:list', [
+        Artisan::call('route:list', [
             '-v' => true,
             '--path' => 'api/v1/bookings',
         ]);
 
-        $output = \Illuminate\Support\Facades\Artisan::output();
+        $output = Artisan::output();
         $throttlePos = strpos($output, ThrottleRequests::class);
         $authPos = strpos($output, Authenticate::class.':sanctum');
 

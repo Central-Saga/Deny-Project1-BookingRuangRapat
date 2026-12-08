@@ -2,8 +2,17 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Api\AdminUserController;
+use App\Http\Controllers\Api\BookingController;
+use App\Http\Controllers\Api\RoomController;
+use App\Http\Controllers\Api\UploadController;
+use App\Http\Controllers\AuthController;
+use App\Http\Requests\StoreBookingRequest;
+use App\Http\Requests\StoreRoomRequest;
+use App\Http\Requests\StoreUserRequest;
 use App\Models\Room;
 use App\Models\User;
+use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -192,34 +201,34 @@ class FormRequestValidationAuditTest extends TestCase
      */
     public function test_all_application_required_columns_have_form_request_rules_and_mutation_endpoints_use_form_requests(): void
     {
-        $roomRules = array_keys((new \App\Http\Requests\StoreRoomRequest)->rules());
+        $roomRules = array_keys((new StoreRoomRequest)->rules());
         foreach (['name', 'capacity', 'location'] as $col) {
             $this->assertContains($col, $roomRules, "Kolom wajib rooms.{$col} harus memiliki rule di StoreRoomRequest.");
         }
 
-        $userRules = array_keys((new \App\Http\Requests\StoreUserRequest)->rules());
+        $userRules = array_keys((new StoreUserRequest)->rules());
         foreach (['name', 'email', 'password', 'role', 'status'] as $col) {
             $this->assertContains($col, $userRules, "Kolom wajib users.{$col} harus memiliki rule di StoreUserRequest.");
         }
 
-        $bookingRules = array_keys((new \App\Http\Requests\StoreBookingRequest)->rules());
+        $bookingRules = array_keys((new StoreBookingRequest)->rules());
         foreach (['user_id', 'room_id', 'title', 'participant_count', 'start_time', 'end_time'] as $col) {
             $this->assertContains($col, $bookingRules, "Kolom wajib bookings.{$col} harus memiliki rule di StoreBookingRequest.");
         }
 
         $mutationHandlers = [
-            [\App\Http\Controllers\AuthController::class, 'login'],
-            [\App\Http\Controllers\AuthController::class, 'changePassword'],
-            [\App\Http\Controllers\Api\AdminUserController::class, 'store'],
-            [\App\Http\Controllers\Api\AdminUserController::class, 'update'],
-            [\App\Http\Controllers\Api\RoomController::class, 'store'],
-            [\App\Http\Controllers\Api\RoomController::class, 'update'],
-            [\App\Http\Controllers\Api\BookingController::class, 'store'],
-            [\App\Http\Controllers\Api\BookingController::class, 'update'],
-            [\App\Http\Controllers\Api\BookingController::class, 'reject'],
-            [\App\Http\Controllers\Api\BookingController::class, 'cancel'],
-            [\App\Http\Controllers\Api\UploadController::class, 'store'],
-            [\App\Http\Controllers\Api\UploadController::class, 'temporaryUrl'],
+            [AuthController::class, 'login'],
+            [AuthController::class, 'changePassword'],
+            [AdminUserController::class, 'store'],
+            [AdminUserController::class, 'update'],
+            [RoomController::class, 'store'],
+            [RoomController::class, 'update'],
+            [BookingController::class, 'store'],
+            [BookingController::class, 'update'],
+            [BookingController::class, 'reject'],
+            [BookingController::class, 'cancel'],
+            [UploadController::class, 'store'],
+            [UploadController::class, 'temporaryUrl'],
         ];
 
         foreach ($mutationHandlers as [$class, $method]) {
@@ -230,7 +239,7 @@ class FormRequestValidationAuditTest extends TestCase
             $type = $params[0]->getType();
             $this->assertInstanceOf(\ReflectionNamedType::class, $type);
             $this->assertTrue(
-                is_subclass_of($type->getName(), \Illuminate\Foundation\Http\FormRequest::class),
+                is_subclass_of($type->getName(), FormRequest::class),
                 "{$class}::{$method} harus menggunakan FormRequest, ditemukan: {$type->getName()}"
             );
         }

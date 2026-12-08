@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Infrastructure\Cache\Contracts\ApplicationCacheInterface;
+use App\Infrastructure\Cache\LaravelApplicationCache;
 use App\Models\Room;
 use App\Services\Contracts\BookingServiceInterface;
 use App\Services\Contracts\RoomServiceInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 /**
@@ -37,11 +40,15 @@ class CacheAndRedisConfigurationAuditTest extends TestCase
         $this->assertNotEquals('file', $cacheStore, 'CACHE_STORE tidak boleh menggunakan state lokal file.');
         $this->assertContains($cacheStore, ['database', 'redis', 'array', 'failover'], 'CACHE_STORE harus siap horizontal.');
 
-        // Periksa berkas .env.example
+        // Periksa berkas .env.example menggunakan driver horizontal berbasis Redis
         $envExample = file_get_contents(base_path('.env.example'));
-        $this->assertMatchesRegularExpression('/^SESSION_DRIVER=(database|redis)/m', $envExample);
-        $this->assertMatchesRegularExpression('/^CACHE_STORE=(database|redis|failover)/m', $envExample);
-        $this->assertMatchesRegularExpression('/^QUEUE_CONNECTION=(database|redis)/m', $envExample);
+        $this->assertMatchesRegularExpression('/^SESSION_DRIVER=redis/m', $envExample);
+        $this->assertMatchesRegularExpression('/^CACHE_STORE=redis/m', $envExample);
+        $this->assertMatchesRegularExpression('/^QUEUE_CONNECTION=redis/m', $envExample);
+        $this->assertMatchesRegularExpression('/^CACHE_PREFIX=\S+/m', $envExample);
+        $this->assertMatchesRegularExpression('/^REDIS_PREFIX=\S+/m', $envExample);
+        $this->assertMatchesRegularExpression('/^REDIS_TIMEOUT=/m', $envExample);
+        $this->assertMatchesRegularExpression('/^REDIS_READ_TIMEOUT=/m', $envExample);
 
         // Periksa berkas .env.production.example
         $prodEnv = file_get_contents(base_path('.env.production.example'));
@@ -64,13 +71,19 @@ class CacheAndRedisConfigurationAuditTest extends TestCase
         $this->assertStringContainsString('redis:', $composeContent, 'docker-compose.yml harus mendefinisikan service redis.');
         $this->assertStringContainsString('image: redis', $composeContent, 'Service redis harus menggunakan image redis.');
 
-        // 2. Healthcheck terpasang dengan redis-cli ping
+        // 2. Healthcheck terpasang dengan redis-cli ping dan batas memori aman
         $this->assertStringContainsString('healthcheck:', $composeContent, 'Service redis harus memiliki healthcheck.');
         $this->assertStringContainsString('redis-cli', $composeContent, 'Healthcheck redis harus menjalankan redis-cli.');
         $this->assertStringContainsString('ping', $composeContent, 'Healthcheck redis harus melakukan ping.');
+        $this->assertStringContainsString('start_period:', $composeContent, 'Healthcheck redis harus memiliki start_period.');
+        $this->assertStringContainsString('--maxmemory', $composeContent, 'Service redis harus membatasi maxmemory agar tidak OOM.');
+        $this->assertStringContainsString('allkeys-lru', $composeContent, 'Service redis harus memiliki maxmemory-policy allkeys-lru.');
 
-        // 3. Backend terhubung dan bergantung pada redis healthy
+        // 3. Backend terhubung ke Redis sebagai default driver horizontal dan bergantung pada redis healthy
         $this->assertStringContainsString('REDIS_HOST=redis', $composeContent, 'Backend harus terkonfigurasi ke host redis.');
+        $this->assertStringContainsString('CACHE_STORE=${CACHE_STORE:-redis}', $composeContent, 'Compose harus menjadikan redis default CACHE_STORE.');
+        $this->assertStringContainsString('SESSION_DRIVER=${SESSION_DRIVER:-redis}', $composeContent, 'Compose harus menjadikan redis default SESSION_DRIVER.');
+        $this->assertStringContainsString('QUEUE_CONNECTION=${QUEUE_CONNECTION:-redis}', $composeContent, 'Compose harus menjadikan redis default QUEUE_CONNECTION.');
         $this->assertStringContainsString('redis_data:', $composeContent, 'Volume persistensi redis_data harus didefinisikan.');
     }
 
@@ -123,6 +136,21 @@ class CacheAndRedisConfigurationAuditTest extends TestCase
         $redisPrefix = config('database.redis.options.prefix');
         $this->assertNotEmpty($redisPrefix, 'Prefix redis tidak boleh kosong.');
 
+        // Timeout koneksi Redis singkat agar fail-open cepat terdeteksi
+        $defaultTimeout = (float) config('database.redis.default.timeout');
+        $defaultReadTimeout = (float) config('database.redis.default.read_timeout');
+        $cacheTimeout = (float) config('database.redis.cache.timeout');
+        $cacheReadTimeout = (float) config('database.redis.cache.read_timeout');
+
+        $this->assertGreaterThan(0.0, $defaultTimeout);
+        $this->assertLessThanOrEqual(5.0, $defaultTimeout);
+        $this->assertGreaterThan(0.0, $defaultReadTimeout);
+        $this->assertLessThanOrEqual(5.0, $defaultReadTimeout);
+        $this->assertGreaterThan(0.0, $cacheTimeout);
+        $this->assertLessThanOrEqual(5.0, $cacheTimeout);
+        $this->assertGreaterThan(0.0, $cacheReadTimeout);
+        $this->assertLessThanOrEqual(5.0, $cacheReadTimeout);
+
         // Failover stores terdaftar
         $failoverStores = config('cache.stores.failover.stores');
         $this->assertIsArray($failoverStores);
@@ -155,7 +183,7 @@ class CacheAndRedisConfigurationAuditTest extends TestCase
      */
     public function test_application_cache_fails_open_when_cache_store_throws_exception(): void
     {
-        \Illuminate\Support\Facades\Log::shouldReceive('warning')
+        Log::shouldReceive('warning')
             ->times(3);
 
         Cache::shouldReceive('remember')
@@ -170,8 +198,8 @@ class CacheAndRedisConfigurationAuditTest extends TestCase
             ->once()
             ->andThrow(new \RuntimeException('Redis connection refused'));
 
-        /** @var \App\Infrastructure\Cache\Contracts\ApplicationCacheInterface $appCache */
-        $appCache = app(\App\Infrastructure\Cache\Contracts\ApplicationCacheInterface::class);
+        /** @var ApplicationCacheInterface $appCache */
+        $appCache = app(ApplicationCacheInterface::class);
 
         $fallbackResult = $appCache->rememberFailOpen(
             'audit_181_fail_open_key',
@@ -185,7 +213,7 @@ class CacheAndRedisConfigurationAuditTest extends TestCase
         // put() dan forget() juga tidak boleh melempar exception saat store down
         $appCache->put('audit_181_fail_open_key', 'val', 60);
         $appCache->forget('audit_181_fail_open_key');
-        $this->assertInstanceOf(\App\Infrastructure\Cache\LaravelApplicationCache::class, $appCache);
+        $this->assertInstanceOf(LaravelApplicationCache::class, $appCache);
     }
 
     /**
