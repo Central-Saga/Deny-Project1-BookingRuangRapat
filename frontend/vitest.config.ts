@@ -14,7 +14,7 @@ export default defineConfig({
         setupFiles: ['./src/mocks/setup.ts'],
         coverage: {
             provider: 'v8',
-            reporter: ['text', 'json', 'html'],
+            reporter: ['text', 'json', 'json-summary', 'lcov', 'html'],
             include: ['src/**/*.ts', 'src/**/*.tsx'],
             exclude: [
                 'src/**/*.test.ts',
@@ -33,6 +33,18 @@ export default defineConfig({
                 branches: 60,
                 functions: 60,
                 statements: 60,
+                'src/middleware.ts': {
+                    lines: 80,
+                    branches: 80,
+                    functions: 80,
+                    statements: 80,
+                },
+                'src/api/**': {
+                    lines: 80,
+                    branches: 80,
+                    functions: 80,
+                    statements: 80,
+                },
             },
         },
     },

@@ -58,11 +58,16 @@ describe('Frontend Testing MSW Mocking & Code Coverage Audit (Audit 496 Paramete
         const vitestConfig = fs.readFileSync(vitestConfigPath, 'utf8');
 
         expect(vitestConfig).toContain("provider: 'v8'");
+        expect(vitestConfig).toContain("'json-summary'");
+        expect(vitestConfig).toContain("'lcov'");
         expect(vitestConfig).toContain("setupFiles: ['./src/mocks/setup.ts']");
         expect(vitestConfig).toContain('lines: 60');
         expect(vitestConfig).toContain('branches: 60');
         expect(vitestConfig).toContain('functions: 60');
         expect(vitestConfig).toContain('statements: 60');
+        expect(vitestConfig).toContain("'src/middleware.ts'");
+        expect(vitestConfig).toContain("'src/api/**'");
+        expect(vitestConfig).toContain('lines: 80');
     });
 
     it('4. memverifikasi CI workflow menjalankan tes frontend dengan coverage', () => {
