@@ -2,7 +2,7 @@
 
 namespace App\DTOs;
 
-use Illuminate\Http\Request;
+use App\Http\Requests\UpdateRoomRequest;
 
 class UpdateRoomDTO
 {
@@ -16,9 +16,9 @@ class UpdateRoomDTO
         public readonly ?bool $isActive = null,
     ) {}
 
-    public static function fromRequest(Request $request): self
+    public static function fromRequest(UpdateRoomRequest $request): self
     {
-        $data = $request->all();
+        $data = $request->validated();
         if ($request->hasFile('image')) {
             $data['image'] = $request->file('image')->store('rooms', 'public');
         }
