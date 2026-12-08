@@ -22,6 +22,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 describe('Frontend Centralized API Client & Data Layer (Audit 496 - Issue #164)', () => {
     beforeEach(() => {
         clearApiCache();
+        vi.stubGlobal('document', { cookie: 'XSRF-TOKEN=test-xsrf-token' });
         vi.stubGlobal('window', {
             localStorage: {
                 getItem: vi.fn(),

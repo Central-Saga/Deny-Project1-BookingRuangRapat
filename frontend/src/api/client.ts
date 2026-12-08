@@ -14,9 +14,66 @@ import {
 } from './cache';
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api').replace(/\/$/, '');
+export const API_ORIGIN = API_URL.replace(/\/api$/, '');
 export const TOKEN_KEY = 'meetspace_auth_token';
 
+const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
 let inMemoryToken: string | null = null;
+let inMemoryXsrfToken: string | null = null;
+
+export function getXsrfToken(): string | null {
+    if (typeof document !== 'undefined') {
+        const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
+        if (match && match[1]) {
+            return decodeURIComponent(match[1]);
+        }
+    }
+    return inMemoryXsrfToken;
+}
+
+export function clearXsrfToken(): void {
+    inMemoryXsrfToken = null;
+}
+
+export async function ensureCsrfCookie(signal?: AbortSignal, forceRefresh = false): Promise<string | null> {
+    if (!forceRefresh) {
+        const existing = getXsrfToken();
+        if (existing) {
+            return existing;
+        }
+    } else {
+        inMemoryXsrfToken = null;
+    }
+
+    try {
+        const csrfResponse = await fetch(`${API_ORIGIN}/sanctum/csrf-cookie`, {
+            method: 'GET',
+            credentials: 'include',
+            cache: 'no-store',
+            headers: { Accept: 'application/json' },
+            signal,
+        });
+
+        const fromCookie = getXsrfToken();
+        if (fromCookie) {
+            return fromCookie;
+        }
+
+        const headerToken = csrfResponse.headers.get('X-XSRF-TOKEN');
+        if (headerToken && headerToken.trim()) {
+            inMemoryXsrfToken = decodeURIComponent(headerToken.trim());
+            return inMemoryXsrfToken;
+        }
+    } catch (err: unknown) {
+        if (isAbortError(err)) {
+            throw err;
+        }
+        // Gracefully ignore when /sanctum/csrf-cookie is unavailable in isolated mock environments
+    }
+
+    return getXsrfToken();
+}
 
 export function getToken(): string | null {
     if (typeof document !== 'undefined') {
@@ -278,6 +335,17 @@ export async function apiClient<T = unknown>(endpoint: string, options: RequestO
         ...extraHeaders,
     };
 
+    const isMutation = MUTATION_METHODS.has(method);
+    if (isMutation) {
+        requestHeaders['X-Requested-With'] = requestHeaders['X-Requested-With'] || 'XMLHttpRequest';
+        if (!requestHeaders['X-XSRF-TOKEN']) {
+            const xsrfToken = await ensureCsrfCookie(signal ?? undefined);
+            if (xsrfToken) {
+                requestHeaders['X-XSRF-TOKEN'] = xsrfToken;
+            }
+        }
+    }
+
     let response: Response;
     try {
         response = await fetch(url, {
@@ -287,6 +355,21 @@ export async function apiClient<T = unknown>(endpoint: string, options: RequestO
             headers: requestHeaders,
             signal,
         });
+
+        // Retry 1x saat respons 419 CSRF token mismatch setelah refresh /sanctum/csrf-cookie
+        if (isMutation && response.status === 419) {
+            const refreshedToken = await ensureCsrfCookie(signal ?? undefined, true);
+            if (refreshedToken) {
+                requestHeaders['X-XSRF-TOKEN'] = refreshedToken;
+            }
+            response = await fetch(url, {
+                ...restOptions,
+                credentials: restOptions.credentials ?? 'include',
+                cache: restOptions.cache ?? 'no-store',
+                headers: requestHeaders,
+                signal,
+            });
+        }
     } catch (err: unknown) {
         if (isAbortError(err)) {
             throw err; // Lempar abort error tanpa fallback koneksi
@@ -436,11 +519,16 @@ export async function uploadFile(
     }
 
     const token = getToken();
+    const xsrfToken = await ensureCsrfCookie();
     const headers: Record<string, string> = {
         Accept: 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
     };
     if (token) {
         headers.Authorization = `Bearer ${token}`;
+    }
+    if (xsrfToken) {
+        headers['X-XSRF-TOKEN'] = xsrfToken;
     }
 
     if (options.onProgress) {

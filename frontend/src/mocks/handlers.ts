@@ -53,6 +53,16 @@ export const handlers = [
     // ------------------------------------------
     // Auth Handlers
     // ------------------------------------------
+    http.get('*/sanctum/csrf-cookie', () => {
+        return new HttpResponse(null, {
+            status: 204,
+            headers: {
+                'Set-Cookie': 'XSRF-TOKEN=mock-xsrf-token-123; Path=/; SameSite=Lax',
+                'X-XSRF-TOKEN': 'mock-xsrf-token-123',
+            },
+        });
+    }),
+
     http.post('*/api/login', async ({ request }) => {
         const body = (await request.json().catch(() => ({}))) as { email?: string; password?: string };
 

@@ -50,6 +50,24 @@ function jsonResponse(body: unknown, status = 200): Response {
 describe('services/api', () => {
     beforeEach(() => {
         createMockWindow();
+        const cookies = new Map<string, string>([['XSRF-TOKEN', 'test-xsrf-token']]);
+        vi.stubGlobal('document', {
+            get cookie() {
+                return Array.from(cookies.entries())
+                    .map(([k, v]) => `${k}=${v}`)
+                    .join('; ');
+            },
+            set cookie(raw: string) {
+                const [pair] = raw.split(';');
+                const idx = pair.indexOf('=');
+                if (idx > 0) {
+                    const key = pair.slice(0, idx).trim();
+                    const val = pair.slice(idx + 1).trim();
+                    if (!val) cookies.delete(key);
+                    else cookies.set(key, val);
+                }
+            },
+        });
     });
 
     afterEach(() => {
